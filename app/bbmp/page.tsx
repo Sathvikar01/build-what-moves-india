@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -7,7 +8,6 @@ import {
   Check,
   ChevronRight,
   CircleGauge,
-  MapPinned,
   Play,
   RadioTower,
   RotateCcwSquare,
@@ -17,10 +17,9 @@ import {
 import { AtlasShell } from "../../src/components/atlas-shell";
 import { BengaluruMap, type MapMarker } from "../../src/components/bengaluru-map";
 import { PriorityAudit } from "../../src/components/priority-audit";
-import { useDemo } from "../../src/components/demo-provider";
+import { useOperations } from "../../src/components/operations-provider";
 import { useRequireUser } from "../../src/components/auth";
 import { uiCopy } from "../../src/data/copy";
-import { MOCK_USER_LOCATION } from "../../src/components/bengaluru-map";
 import { formatKm, tripStatusFor } from "../../src/components/trip-status";
 import { EmptyState, SkeletonBlock } from "../../src/components/ui-bits";
 
@@ -28,8 +27,8 @@ type Tab = "overview" | "priority" | "routes" | "bins" | "placement";
 const tabIds: Tab[] = ["overview", "priority", "routes", "bins", "placement"];
 
 export default function BbmpPage() {
-  const { ready } = useRequireUser();
-  const { state, locale, selectReport } = useDemo();
+  const { ready } = useRequireUser("bbmp");
+  const { state, locale, selectReport } = useOperations();
   const copy = uiCopy[locale].bbmp;
   const [tab, setTab] = useState<Tab>("overview");
   const tabNav = useRef<HTMLElement>(null);
@@ -40,6 +39,15 @@ export default function BbmpPage() {
   const selected = state.reports.find((r) => r.id === state.selectedReportId) ?? ranked[0];
   const markers = useMemo<MapMarker[]>(
     () => [
+      ...state.signals
+        .filter((s) => s.status !== "collected")
+        .map((s) => ({
+          id: s.id,
+          location: s.location,
+          label: "Pickup",
+          kind: "signal" as const,
+          detail: s.status,
+        })),
       ...state.vehicles.map((v) => ({
         id: v.id,
         label: v.label,
@@ -134,7 +142,10 @@ export default function BbmpPage() {
               <RadioTower size={16} />
               <strong aria-live="polite">{state.lastAction}</strong>
               <span aria-hidden="true">
-                {copy.cursor} {state.events.at(-1)?.cursor} · {copy.seed} {state.seed}
+                {state.now &&
+                  "Updated " +
+                    new Date(state.now).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }) +
+                    " IST"}
               </span>
             </div>
           )}
@@ -159,9 +170,10 @@ export default function BbmpPage() {
                   <Kpi
                     label={copy.kpis.vehicles}
                     value={
-                      state.vehicles.filter((v) => v.status === "en_route" || v.status === "collecting").length
+                      state.vehicles.filter((v) => v.status === "en_route" || v.status === "collecting")
+                        .length
                     }
-                    detail={copy.kpis.ofTotal}
+                    detail={state.vehicles[0]?.label ?? "No assignment"}
                     icon={<Truck />}
                   />
                   <Kpi
@@ -187,7 +199,7 @@ export default function BbmpPage() {
                       vehiclePaths={state.route.roadPathByVehicle}
                       geometrySource={state.route.roadGeometrySource}
                       tripStatus={tripStatusFor(state)}
-                      userLocation={state.userLocation?.location ?? MOCK_USER_LOCATION}
+
                       height="clamp(350px,46vh,550px)"
                     />
                   </article>
@@ -203,14 +215,16 @@ export default function BbmpPage() {
                 <section className="impact-strip" aria-label={copy.impact.title}>
                   <ImpactStat
                     label={`${copy.day.day} ${state.dayCycle.day} · ${state.dayCycle.phase === "en_route" ? copy.day.collecting : state.dayCycle.phase === "servicing" ? copy.day.servicing : copy.day.depot}`}
-                    value={
-                      state.dayCycle.phase === "at_depot"
-                        ? `⏱ ${Math.floor(state.dayCycle.nextDepartureInMinutes / 60)}h ${state.dayCycle.nextDepartureInMinutes % 60}m`
-                        : `${state.dayCycle.binsServicedToday} ${copy.day.stopsToday}`
-                    }
+                    value={state.vehicles.length ? state.vehicles[0].label : "No assignment"}
                   />
-                  <ImpactStat label={copy.day.litresToday} value={`${state.dayCycle.litresCollectedToday} L`} />
-                  <ImpactStat label={copy.day.totalServiced} value={String(state.dayCycle.binsServicedTotal)} />
+                  <ImpactStat
+                    label={copy.day.litresToday}
+                    value={`${state.dayCycle.litresCollectedToday} L`}
+                  />
+                  <ImpactStat
+                    label={copy.day.totalServiced}
+                    value={String(state.dayCycle.binsServicedTotal)}
+                  />
                   <ImpactStat
                     label="Bin pressure"
                     value={
@@ -225,7 +239,12 @@ export default function BbmpPage() {
             {tab === "priority" && (
               <section className="priority-layout">
                 <PriorityQueue ranked={ranked} selectedId={selected?.id} onSelect={selectReport} />
-                {selected && <PriorityAudit result={selected.priority} />}
+                {selected && (
+                  <div>
+                    <Review key={selected.id} item={selected} />
+                    <PriorityAudit result={selected.priority} />
+                  </div>
+                )}
               </section>
             )}
             {tab === "routes" && <RoutesLab />}
@@ -277,11 +296,11 @@ function PriorityQueue({
   selectedId,
   onSelect,
 }: {
-  ranked: ReturnType<typeof useDemo>["state"]["reports"];
+  ranked: ReturnType<typeof useOperations>["state"]["reports"];
   selectedId?: string;
   onSelect: (id: string) => void;
 }) {
-  const { locale } = useDemo();
+  const { locale } = useOperations();
   const copy = uiCopy[locale].bbmp;
   return (
     <aside className="panel queue-panel">
@@ -293,7 +312,7 @@ function PriorityQueue({
         <ArrowDownUp size={18} />
       </div>
       {ranked.length === 0 ? (
-        <EmptyState>{uiCopy[locale].bbmp.queueTitle}: 0 — every report has been citizen-confirmed.</EmptyState>
+        <EmptyState>No reports in the queue.</EmptyState>
       ) : (
         <div className="queue-list">
           {ranked.map((report, index) => (
@@ -330,7 +349,7 @@ function PriorityQueue({
 }
 
 function RoutesLab() {
-  const { state, reoptimize, publishRoute, busy } = useDemo();
+  const { state, reoptimize, publishRoute, busy } = useOperations();
   const { route, dayCycle } = state;
   const lead = route.roadPathByVehicle[0];
   const vehicle = state.vehicles[0];
@@ -358,6 +377,13 @@ function RoutesLab() {
     return () => cancelAnimationFrame(frame);
   }, [playing, total, route.version]);
 
+  if (!vehicle)
+    return (
+      <section>
+        <h1>Vehicle routes</h1>
+        <Setup />
+      </section>
+    );
   const markers: MapMarker[] = [
     { id: vehicle.id, label: vehicle.label, kind: "vehicle", location: vehicle.location },
     ...stops.map((s) => ({
@@ -373,8 +399,7 @@ function RoutesLab() {
       <div className="lab-heading">
         <div>
           <p className="eyebrow">
-            Day {dayCycle.day} ·{" "}
-            {route.trigger === "seed_reset" ? "Initial dispatch" : route.trigger.replaceAll("_", " ")}
+            Assignment {dayCycle.day} · {route.trigger.replaceAll("_", " ")}
           </p>
           <h1>Vehicle routes</h1>
         </div>
@@ -382,36 +407,48 @@ function RoutesLab() {
           <button
             data-testid="route-reoptimize"
             className="secondary-button"
-            disabled={busy || dayCycle.phase !== "en_route" || !!active}
-            onClick={() => reoptimize("manual_control_room")}
+            disabled={busy || dayCycle.phase !== "at_depot" || !!active}
+            onClick={() => reoptimize()}
           >
-            Recalculate
+            {route.status === "proposed" ? "Recalculate" : "Calculate route"}
           </button>
           <button
             data-testid="route-publish"
             className="primary-button"
-            disabled={busy || route.status === "published" || trip?.parked || !!active}
+            disabled={busy || route.status !== "proposed" || !stops.length || !!active}
             onClick={publishRoute}
           >
             <Check size={18} />
-            {route.status === "published" ? "Published" : "Publish revision"}
+            {route.status === "published" ? "Published" : "Publish route"}
           </button>
         </div>
       </div>
+      {dayCycle.phase === "at_depot" && (
+        <details className="panel factors">
+          <summary>Change vehicle, depot or collector</summary>
+          <Setup />
+        </details>
+      )}
+      {!stops.length && (
+        <p className="panel">
+          {route.status === "proposed"
+            ? "No feasible stops. Review the queue, capacity and unassigned jobs."
+            : "Calculate a route from pickups, reviewed reports and bins at 80% or above."}
+        </p>
+      )}
+      {route.status === "published" && <Transfer />}
       <div className="route-metrics">
         <div>
           <span>Plan</span>
-          <strong>
-            v{route.version} · {route.status}
-          </strong>
+          <strong>{route.id ? "v" + route.version + " · " + route.status : "Awaiting plan"}</strong>
         </div>
         <div>
           <span>Plan distance</span>
           <strong>{formatKm(total)}</strong>
         </div>
         <div>
-          <span>To depot via stops</span>
-          <strong>{trip?.etaMinutes ?? 0} min</strong>
+          <span>Estimated time left</span>
+          <strong>{trip ? trip.etaMinutes + " min" : "Pending"}</strong>
         </div>
         <div>
           <span>Unassigned</span>
@@ -424,14 +461,20 @@ function RoutesLab() {
             <div>
               <p className="eyebrow">
                 <i className="status-light" />
-                {active ? "Route replay" : "Live simulation"}
+                {active
+                  ? "Route preview"
+                  : route.status === "published"
+                    ? "Last position · " + new Date(vehicle.lastSeenAt).toLocaleTimeString("en-IN")
+                    : route.status === "proposed"
+                      ? "Proposed route"
+                      : "At depot"}
               </p>
               <h2 className="title">{vehicle.label}</h2>
             </div>
             {active ? (
               <button className="secondary-button" onClick={() => setReplay(null)}>
                 <RotateCcwSquare size={17} />
-                Stop replay
+                Exit preview
               </button>
             ) : (
               <button
@@ -447,7 +490,7 @@ function RoutesLab() {
                 }
               >
                 <Play size={17} />
-                Replay route
+                Preview route
               </button>
             )}
           </div>
@@ -561,16 +604,17 @@ function RoutesLab() {
 }
 
 function BinsTable() {
-  const { state } = useDemo();
+  const { state } = useOperations();
   return (
     <section className="panel">
       <div className="section-heading">
-        <p className="eyebrow">Synthetic IoT telemetry</p>
+        <p className="eyebrow">Field readings</p>
         <h1 className="title">Smart-bin status</h1>
       </div>
+      <Setup bin />
       <div className="table-scroll">
         <table className="data-table">
-          <caption>Ten demo smart bins with deterministic fill telemetry</caption>
+          <caption>Latest readings by bin</caption>
           <thead>
             <tr>
               <th>Bin</th>
@@ -603,110 +647,174 @@ function BinsTable() {
   );
 }
 
+function Transfer() {
+  const { state, push, busy } = useOperations();
+  return (
+    <details className="panel factors">
+      <summary>
+        Collector · {state.collectorName}{" "}
+        {state.acknowledged ? "(acknowledged)" : "(awaiting acknowledgement)"}
+      </summary>
+      <form
+        className="field-panel"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const collector = String(new FormData(e.currentTarget).get("collector"));
+          if (
+            window.confirm(
+              "Transfer this active route to " + collector + "? The current collector will lose access.",
+            )
+          )
+            void push("dispatch/transfer", { collector, routeId: state.route.id });
+        }}
+      >
+        <label>
+          Replacement collector username
+          <input name="collector" autoComplete="off" required />
+        </label>
+        <button className="secondary-button" disabled={busy}>
+          Transfer route
+        </button>
+      </form>
+    </details>
+  );
+}
+function Setup({ bin = false }: { bin?: boolean }) {
+  const { busy, push } = useOperations();
+  async function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget,
+      data = Object.fromEntries(new FormData(form));
+    const location = { lat: Number(data.lat), lng: Number(data.lng) };
+    const ok = await push(bin ? "dispatch/bin" : "dispatch/assign", {
+      label: data.label,
+      capacity: Number(data.capacity),
+      ...(bin ? { fill: Number(data.fill), location } : { collector: data.collector, depot: location }),
+    });
+    if (ok) form.reset();
+  }
+  return (
+    <form className="panel field-panel" onSubmit={save}>
+      <h2 className="title">{bin ? "Record a bin reading" : "Assign a collection vehicle"}</h2>
+      <p>
+        {bin
+          ? "Use the same label to update a bin."
+          : "Enter the depot coordinates and a verified collector’s username. Changing the assignment clears any draft route."}
+      </p>
+      <div className="field-grid">
+        <label>
+          {bin ? "Bin label" : "Vehicle registration"}
+          <input name="label" required minLength={3} maxLength={bin ? 70 : 32} />
+        </label>
+        {bin ? (
+          <label>
+            Fill (%)
+            <input name="fill" required type="number" min="0" max="100" />
+          </label>
+        ) : (
+          <label>
+            Collector username
+            <input name="collector" required />
+          </label>
+        )}
+        <label>
+          Capacity (L)
+          <input name="capacity" type="number" required min={bin ? 1 : 50} max="50000" />
+        </label>
+        <label>
+          Latitude
+          <input name="lat" type="number" step="any" required />
+        </label>
+        <label>
+          Longitude
+          <input name="lng" type="number" step="any" required />
+        </label>
+      </div>
+      <button className="primary-button" disabled={busy}>
+        {bin ? "Save reading" : "Assign vehicle"}
+      </button>
+    </form>
+  );
+}
+function Review({ item }: { item: ReturnType<typeof useOperations>["state"]["reports"][number] }) {
+  const { push, busy } = useOperations();
+  return (
+    <div className="panel field-panel">
+      <h2 className="title">{item.title}</h2>
+      <p>
+        {item.category} · {item.locality} · {item.status}
+      </p>
+      {item.photoUrl && (
+        <Image
+          unoptimized
+          width={450}
+          height={250}
+          style={{ width: "100%", objectFit: "contain" }}
+          src={"/api/uploads/" + item.photoUrl}
+          alt="Resident submission"
+        />
+      )}
+      {["submitted", "reopened"].includes(item.status) && (
+        <form
+          className="step-panel"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void push("reports/" + item.id + "/review", {
+              ordinaryWaste: true,
+              volume: Number(new FormData(e.currentTarget).get("volume")),
+            });
+          }}
+        >
+          <label>
+            Estimated volume (L)
+            <input type="number" name="volume" min="1" max="50000" required />
+          </label>
+          <label className="check-line">
+            <input type="checkbox" required /> I verified this is ordinary waste suitable for the truck.
+          </label>
+          <button className="primary-button" disabled={busy}>
+            Approve for routing
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
 function PlacementLab() {
-  const { state } = useDemo();
-  const [selected, setSelected] = useState(state.recommendations[0]?.id);
-  const rec = state.recommendations.find((r) => r.id === selected) ?? state.recommendations[0];
+  const { state } = useOperations();
   const markers = state.recommendations.map((r) => ({
     id: r.id,
     label: r.label,
     location: r.location,
     kind: "recommendation" as const,
-    detail: `score ${r.score.toFixed(1)} · ${Math.round(r.confidence * 100)}% confidence`,
   }));
   return (
     <section>
       <div className="lab-heading">
         <div>
-          <p className="eyebrow">EPSG:32643 · 120 m grid · 300 m suppression</p>
-          <h1>Smart-bin placement lab</h1>
+          <p className="eyebrow">Field survey</p>
+          <h1>Bin placement</h1>
           <p>
-            Recommendations combine real Bengaluru geography proxies with labelled demo demand. Unknown land
-            ownership always requires field validation.
+            Open requests grouped by locality, ranked by demand. Check street access and land ownership on
+            site.
           </p>
         </div>
-        <span className="source-chip">OSM + official wards</span>
       </div>
       <div className="placement-layout">
+        <BengaluruMap markers={markers} height={480} />
         <div className="panel">
-          <BengaluruMap markers={markers} height={500} />
-        </div>
-        <aside className="panel placement-list">
-          <div className="section-heading">
-            <p className="eyebrow">Six diversified candidates</p>
-            <h2 className="title">Recommended public edges</h2>
-          </div>
+          <h2 className="title">Areas to inspect</h2>
+          {!markers.length && <EmptyState>Areas will appear when requests arrive.</EmptyState>}
           {state.recommendations.map((r) => (
-            <button
-              className={selected === r.id ? "placement-row selected" : "placement-row"}
-              key={r.id}
-              onClick={() => setSelected(r.id)}
-            >
-              <span>{r.rank}</span>
-              <div>
-                <strong>{r.label}</strong>
-                <small>
-                  {r.locality} · {Math.round(r.confidence * 100)}% confidence
-                </small>
-              </div>
-              <b>{r.score.toFixed(1)}</b>
-            </button>
+            <p key={r.id} className="request-line">
+              <strong>
+                {r.rank}. {r.label}
+              </strong>{" "}
+              {r.reasons[0]}
+            </p>
           ))}
-        </aside>
+        </div>
       </div>
-      {rec && (
-        <section className="panel recommendation-detail">
-          <div className="section-heading split-heading">
-            <div>
-              <p className="eyebrow">Recommendation #{rec.rank}</p>
-              <h2 className="title">{rec.label}</h2>
-              <p>{rec.reasons.join(" · ")}</p>
-            </div>
-            <div className="score-orb">
-              <strong>{rec.score.toFixed(1)}</strong>
-              <span>placement</span>
-            </div>
-          </div>
-          {rec.requiresFieldValidation && (
-            <div className="alert warning">
-              <MapPinned />
-              <div>
-                <strong>Field validation required</strong>
-                <p>{rec.warnings.join(" ")}</p>
-              </div>
-            </div>
-          )}
-          <div className="table-scroll">
-            <table className="data-table">
-              <caption>Complete placement score factor breakdown</caption>
-              <thead>
-                <tr>
-                  <th>Factor</th>
-                  <th>Raw</th>
-                  <th>Normalized</th>
-                  <th>Weight</th>
-                  <th>Contribution</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rec.features.map((f) => (
-                  <tr key={f.key}>
-                    <th scope="row">{f.label}</th>
-                    <td>{f.raw ?? "Unknown"}</td>
-                    <td>{f.value.toFixed(2)}</td>
-                    <td>{Math.round(f.weight * 100)}%</td>
-                    <td>
-                      <strong>{f.contribution.toFixed(2)}</strong>
-                    </td>
-                    <td>{f.source.replaceAll("_", " ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
     </section>
   );
 }

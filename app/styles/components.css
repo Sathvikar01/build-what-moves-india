@@ -1136,7 +1136,8 @@ footer {
     grid-template-columns: minmax(365px, 40%) minmax(0, 1fr);
   }
   .hero:before {
-    background: linear-gradient(90deg, #fcf8ed 40%, transparent 56%), linear-gradient(#fcf8ed 0%, transparent 33%);
+    background:
+      linear-gradient(90deg, #fcf8ed 40%, transparent 56%), linear-gradient(#fcf8ed 0%, transparent 33%);
   }
   .role {
     gap: 10px;
@@ -1180,7 +1181,8 @@ footer {
     font-size: 14px;
   }
   .hero:before {
-    background: linear-gradient(90deg, #fcf8ed 39%, transparent 59%), linear-gradient(#fcf8ed 0%, transparent 35%);
+    background:
+      linear-gradient(90deg, #fcf8ed 39%, transparent 59%), linear-gradient(#fcf8ed 0%, transparent 35%);
   }
   .roles {
     gap: 10px;
@@ -1524,4 +1526,176 @@ footer {
 .service-note {
   font-size: 13px;
   margin-bottom: 12px;
+}
+.street-label {
+  font:
+    650 12px "DM Sans Variable",
+    sans-serif;
+  text-align: center;
+  color: #495d51;
+  text-shadow:
+    0 0 3px white,
+    1px 1px 2px white,
+    -1px -1px 2px white;
+}
+
+.city-footer {
+  display: block;
+  background: #093d33;
+  color: #d3e4db;
+  padding: 40px 0 26px;
+  border: 0;
+}
+.foot-row,
+.foot-row nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.foot-row .app-brand {
+  font-size: 20px;
+  color: white;
+}
+.foot-row .brand-mark {
+  background: #baf5c9;
+  color: #083d30;
+}
+.foot-row small {
+  display: block;
+  color: #c0dbca;
+  letter-spacing: 0;
+  font-weight: 500;
+  margin-top: 4px;
+}
+.foot-row nav {
+  font-weight: 600;
+}
+.foot-row + .foot-row {
+  border-top: 1px solid #ffffff30;
+  padding-top: 20px;
+  margin-top: 32px;
+  font-size: 13px;
+}
+.foot-row a:hover {
+  color: #bcfaca;
+  text-decoration: underline;
+}
+.service-info {
+  max-width: 740px;
+  min-height: 68vh;
+  padding: 55px 0 80px;
+}
+.service-info h2,
+.service-info .eyebrow {
+  margin-top: 36px;
+}
+.service-info p {
+  font-size: 17px;
+  margin-top: 12px;
+}
+.service-info p a,
+.login-card small a {
+  text-decoration: underline;
+  color: var(--green);
+}
+.field-panel {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0;
+  min-width: 0;
+}
+.field-panel button {
+  justify-self: start;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 16px;
+}
+.field-panel label,
+.login-card label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 0;
+}
+.field-panel input:not([type="checkbox"]),
+.login-card input {
+  border: 1px solid #b8c9bf;
+  min-width: 0;
+  width: 100%;
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff;
+  font-size: 16px;
+}
+.field-panel .check-line {
+  display: flex;
+  align-items: center;
+}
+.field-panel .check-line input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--green);
+}
+.request-line {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.request-line strong {
+  color: var(--forest);
+}
+.location-button + .action-grid {
+  margin-top: 16px;
+}
+.error-banner {
+  position: fixed;
+  z-index: 6000;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #7b2b23;
+  color: white;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 16px;
+  display: flex;
+  gap: 20px;
+  max-width: 92%;
+  width: max-content;
+}
+.error-banner button {
+  text-decoration: underline;
+}
+.priority-layout > * {
+  min-width: 0;
+}
+@media (max-width: 650px) {
+  .foot-row,
+  .foot-row nav {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .foot-row + .foot-row {
+    gap: 6px;
+  }
+  .app-actions button span {
+    display: none;
+  }
+  .field-panel button {
+    width: 100%;
+  }
+}
+.pin-hint {
+  font-size: 13px;
+  margin: 10px 0 16px;
 }

@@ -14,16 +14,14 @@ import {
 } from "lucide-react";
 import { BengaluruMap } from "../src/components/bengaluru-map";
 import { uiCopy } from "../src/data/copy";
-import { useDemo } from "../src/components/demo-provider";
-import { tripStatusFor } from "../src/components/trip-status";
+import { useOperations } from "../src/components/operations-provider";
+import { useAuth } from "../src/components/auth";
 
 export default function Home() {
-  const { locale, setLocale, state } = useDemo();
+  const { locale, setLocale } = useOperations();
   const kn = locale === "kn";
   const copy = uiCopy[locale].landing;
-  const trip = tripStatusFor(state);
-  const truck = state.vehicles[0];
-  const stops = state.route.routes[0]?.stops ?? [];
+  const user = useAuth();
   return (
     <main lang={locale}>
       <a className="skip-link" href="#main-content">
@@ -40,7 +38,7 @@ export default function Home() {
         </Link>
         <nav>
           <a href="#services">{kn ? "ಸೇವೆಗಳು" : "Services"}</a>
-          <a href="#collection">{kn ? "ಸಂಗ್ರಹ ಮಾರ್ಗ" : "Collection map"}</a>
+          <a href="#collection">{kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}</a>
           <Link href="/data-assumptions">{copy.dataLink}</Link>
         </nav>
         <div className="header-actions">
@@ -48,9 +46,9 @@ export default function Home() {
             <Languages size={18} />
             {kn ? "English" : "ಕನ್ನಡ"}
           </button>
-          <Link className="secondary-button" href="/login">
+          <Link className="secondary-button" href={user ? "/" + user.role : "/login"}>
             <UserRound size={17} />
-            {uiCopy[locale].signIn}
+            {user ? uiCopy[locale].header[user.role] : uiCopy[locale].signIn}
           </Link>
         </div>
       </header>
@@ -60,7 +58,6 @@ export default function Home() {
             <div className="pilot">
               <MapPin size={16} />
               {kn ? "ಮಹದೇವಪುರ · ಬೆಂಗಳೂರು" : "Mahadevapura, Bengaluru"}
-              <span>{kn ? "ಡೆಮೊ" : "Pilot demo"}</span>
             </div>
             <h1>
               {kn ? "ಸ್ವಚ್ಛ ರಸ್ತೆಗಳು." : "Cleaner streets."}
@@ -70,7 +67,7 @@ export default function Home() {
             <p>
               {kn
                 ? copy.sub
-                : "Request a pickup, report waste on your street, and follow the collection truck through your neighbourhood."}
+                : "Request a pickup, report waste on your street, and track each request through cleanup."}
             </p>
             <div className="hero-actions">
               <Link data-testid="hero-citizen" className="primary-button" href="/citizen">
@@ -79,7 +76,7 @@ export default function Home() {
               </Link>
               <a className="secondary-button" href="#collection">
                 <Truck />
-                {kn ? "ವಾಹನ ಟ್ರ್ಯಾಕ್ ಮಾಡಿ" : "Track truck"}
+                {kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}
               </a>
             </div>
           </div>
@@ -123,33 +120,15 @@ export default function Home() {
               <i className="status-light" />
               {copy.badge}
             </p>
-            <h2>{kn ? "ಸಂಗ್ರಹ ಮಾರ್ಗ" : "Collection map"}</h2>
+            <h2>{kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}</h2>
           </div>
-          <Link className="secondary-button" href="/collector">
+          <Link className="secondary-button" href="/data-assumptions">
             <Route size={17} />
-            {copy.roles.collector.action}
+            {kn ? "ಸೇವಾ ಮಾಹಿತಿ" : "How collection works"}
           </Link>
         </div>
-        <BengaluruMap
-          markers={[
-            { id: truck.id, label: truck.label, location: truck.location, kind: "vehicle" },
-            ...stops.map((s) => ({
-              id: s.id,
-              label: s.sequence + ". " + s.locality,
-              location: s.location,
-              kind: s.kind,
-            })),
-          ]}
-          vehiclePaths={state.route.roadPathByVehicle}
-          tripStatus={trip}
-          geometrySource={state.route.roadGeometrySource}
-          height="clamp(360px,48vh,560px)"
-        />
+        <BengaluruMap markers={[]} height="clamp(360px,48vh,560px)" />
       </section>
-      <footer className="wrap">
-        <span>Bengaluru Smart Waste · {copy.badge}</span>
-        <Link href="/data-assumptions">{copy.dataLink}</Link>
-      </footer>
     </main>
   );
 }

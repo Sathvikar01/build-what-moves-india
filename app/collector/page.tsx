@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useEffectEvent } from "react";
 import {
   AlertOctagon,
   Camera,
@@ -13,32 +13,33 @@ import {
 } from "lucide-react";
 import { AtlasShell } from "../../src/components/atlas-shell";
 import { BengaluruMap, type MapMarker } from "../../src/components/bengaluru-map";
-import { useDemo } from "../../src/components/demo-provider";
+import { useOperations } from "../../src/components/operations-provider";
 import { useRequireUser } from "../../src/components/auth";
 import { sanitizeEvidence } from "../../src/client/image";
 import { uiCopy } from "../../src/data/copy";
-import { MOCK_USER_LOCATION } from "../../src/components/bengaluru-map";
 import { tripStatusFor } from "../../src/components/trip-status";
 import { SkeletonBlock, Toast, type ToastNotice } from "../../src/components/ui-bits";
 
 export default function CollectorPage() {
-  const { ready } = useRequireUser();
-  const { state, locale, stopAction, acceptProof, busy } = useDemo();
+  const { ready } = useRequireUser("collector");
+  const { state, locale, stopAction, acceptProof, push, busy } = useOperations();
   const copy = uiCopy[locale].collector;
   const proof = state.proofs.find((p) => p.status === "pending_sync");
   const report = state.reports.find((r) => r.id === proof?.reportId);
   const [before, setBefore] = useState<File>();
   const [after, setAfter] = useState<File>();
-  const [gps, setGps] = useState<{ coords: { lat: number; lng: number }; mode: "captured" | "demo" }>();
+  const [gps, setGps] = useState<{ coords: { lat: number; lng: number }; mode: "captured" }>();
   const [checked, setChecked] = useState(false);
   const [proofStatus, setProofStatus] = useState<"" | "uploading" | "error">("");
-  const [ackVersion, setAckVersion] = useState<number>();
-  const acknowledged = ackVersion === state.route.version;
+  const acknowledged = state.acknowledged;
   const [notice, setNotice] = useState<ToastNotice>();
 
   const route = state.route.routes.find((r) => r.stops.length) ?? state.route.routes[0];
   const next = route?.stops[state.dayCycle.nextStopIndex];
   const vehicle = state.vehicles.find((v) => v.id === route?.vehicleId) ?? state.vehicles[0];
+  const site = [...state.reports, ...state.signals, ...state.bins].find(
+    (j) => j.id === (proof?.reportId ?? next?.workId),
+  )?.location;
   const collected = state.dayCycle.completedStops ?? 0;
   const remaining = (route?.stops.length ?? 0) - state.dayCycle.nextStopIndex;
   // Live ETA/distance for the stop the truck is actually heading to.
@@ -46,24 +47,29 @@ export default function CollectorPage() {
   const etaMinutes = trip?.etaToNextMinutes ?? "-";
   const kmLeft = trip?.legKm.toFixed(2) ?? "-";
   const markers = useMemo<MapMarker[]>(
-    () => [
-      {
-        id: vehicle.id,
-        label: vehicle.label,
-        location: vehicle.location,
-        kind: "vehicle",
-        detail: "assigned collector vehicle",
-      },
-      ...(route?.stops.map((s) => ({
-        id: s.id,
-        label: `Stop ${s.sequence}: ${s.label}`,
-        location: s.location,
-        kind: (s.kind === "bin" ? "bin" : s.kind === "pickup" ? "pickup" : "report") as
-          "bin" | "report" | "pickup",
-        detail: s.status,
-      })) ?? []),
-    ],
-    [route, vehicle],
+    () =>
+      !vehicle
+        ? []
+        : [
+            {
+              id: vehicle.id,
+              label: vehicle.label,
+              location: vehicle.location,
+              kind: "vehicle",
+              detail: "assigned collector vehicle",
+            },
+            ...(site
+              ? [{ id: "site", label: "Collection site", location: site, kind: "report" as const }]
+              : []),
+            ...(route?.stops.map((s) => ({
+              id: s.id,
+              label: `Stop ${s.sequence}: ${s.label}`,
+              location: s.location,
+              kind: s.kind,
+              detail: s.status,
+            })) ?? []),
+          ],
+    [route, vehicle, site],
   );
 
   async function choose(file: File | undefined, set: (value: File) => void) {
@@ -74,10 +80,31 @@ export default function CollectorPage() {
       setNotice({ kind: "error", message: "Image could not be prepared. Choose a JPEG, PNG or WebP." });
     }
   }
+  async function locate() {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 10000,
+        }),
+      );
+      return { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    } catch {
+      setNotice({ kind: "error", message: "Unable to get a GPS fix. Allow location access and retry." });
+    }
+  }
+  async function position(action: "location" | "finish") {
+    const location = await locate();
+    if (location && (await push("collector/" + action, { routeId: state.route.id, location })))
+      setNotice({ kind: "success", message: "Position recorded." });
+  }
   async function act(action: "arrived" | "collected" | "blocked") {
     if (busy) return;
     if (!next) return;
-    if (!(await stopAction(action))) return;
+    const fix = action === "arrived" ? await locate() : undefined;
+    if (action === "arrived" && !fix) return;
+    if (!(await stopAction(action, fix))) return;
     setNotice({
       kind: "success",
       message:
@@ -94,7 +121,7 @@ export default function CollectorPage() {
     form.set("photo", file);
     const response = await fetch("/api/uploads", {
       method: "POST",
-      headers: { "x-demo-role": "collector", "idempotency-key": `collector-upload-${crypto.randomUUID()}` },
+      headers: { "idempotency-key": `collector-upload-${crypto.randomUUID()}` },
       body: form,
     });
     if (!response.ok) throw new Error("Evidence upload failed");
@@ -106,7 +133,10 @@ export default function CollectorPage() {
     if (!before || !after || !gps || !checked || !proof || !report) return;
     setProofStatus("uploading");
     try {
-      const [beforeAssetId, afterAssetId] = await Promise.all([uploadEvidence(before), uploadEvidence(after)]);
+      const [beforeAssetId, afterAssetId] = await Promise.all([
+        uploadEvidence(before),
+        uploadEvidence(after),
+      ]);
       const accepted = await acceptProof({
         stopId: proof.stopId,
         beforeAssetId,
@@ -116,7 +146,10 @@ export default function CollectorPage() {
         checklist: { segregated: true, areaSwept: true, accessClear: true },
       });
       if (!accepted) throw new Error("Proof was not accepted");
-      setNotice({ kind: "success", message: `Evidence accepted for ${report.title}. The report is now cleaned.` });
+      setNotice({
+        kind: "success",
+        message: `Evidence accepted for ${report.title}. The report is now cleaned.`,
+      });
       setBefore(undefined);
       setAfter(undefined);
       setGps(undefined);
@@ -127,6 +160,19 @@ export default function CollectorPage() {
     }
   }
 
+  if (ready && !vehicle)
+    return (
+      <AtlasShell role="collector">
+        <section className="wrap service-info">
+          <p className="eyebrow">Collection shift</p>
+          <h1>No assigned route</h1>
+          <p>
+            Your stops will appear here when operations publishes your assignment. This page refreshes
+            automatically.
+          </p>
+        </section>
+      </AtlasShell>
+    );
   if (!ready)
     return (
       <AtlasShell role="collector">
@@ -149,7 +195,7 @@ export default function CollectorPage() {
             vehiclePaths={state.route.roadPathByVehicle.filter((v) => v.vehicleId === route?.vehicleId)}
             geometrySource={state.route.roadGeometrySource}
             tripStatus={trip}
-            userLocation={state.userLocation?.location ?? MOCK_USER_LOCATION}
+
             height="100%"
           />
         </section>
@@ -160,9 +206,15 @@ export default function CollectorPage() {
                 {copy.shift} · {vehicle.label}
               </p>
               <h1>
-                {next ? `${copy.next} ${next.locality}` : trip?.parked ? copy.complete : "Returning to depot"}
+                {proof
+                  ? "Complete cleanup evidence"
+                  : next
+                    ? `${copy.next} ${next.locality}`
+                    : trip?.parked
+                      ? copy.complete
+                      : "Returning to depot"}
               </h1>
-              <p>{next?.label ?? copy.allDone}</p>
+              <p>{proof ? report?.title : (next?.label ?? copy.allDone)}</p>
             </div>
             <div className="progress-orb">
               <strong>
@@ -184,7 +236,7 @@ export default function CollectorPage() {
             <button
               data-testid="collector-acknowledge"
               type="button"
-              onClick={() => setAckVersion(state.route.version)}
+              onClick={() => push("collector/acknowledge", { routeId: state.route.id })}
               aria-pressed={acknowledged}
               disabled={acknowledged || busy}
             >
@@ -192,7 +244,20 @@ export default function CollectorPage() {
             </button>
           </div>
           <Toast notice={notice} onDone={() => setNotice(undefined)} />
-          {next && (
+          {next && next.status === "en_route" && !proof && (
+            <SharePosition key={state.route.id} routeId={state.route.id} />
+          )}
+          {!proof && next?.status !== "arrived" && (
+            <button
+              disabled={busy}
+              className="secondary-button"
+              onClick={() => position(next ? "location" : "finish")}
+            >
+              <MapPin />
+              {next ? "Update truck GPS" : "Confirm return to depot"}
+            </button>
+          )}
+          {!proof && next && (
             <section className="panel next-stop-card">
               <div className="section-heading">
                 <p className="eyebrow">
@@ -200,6 +265,13 @@ export default function CollectorPage() {
                 </p>
                 <h2 className="title">{next.label}</h2>
               </div>
+              {site && (
+                <p>
+                  Collection site · {site.lat.toFixed(5)}, {site.lng.toFixed(5)}
+                  <br />
+                  The numbered pin marks the roadside stop.
+                </p>
+              )}
               <div className="stop-facts">
                 <span>
                   <MapPin /> {next.locality}
@@ -223,11 +295,6 @@ export default function CollectorPage() {
                   ))}
                 </div>
               </details>
-              {state.dayCycle.manualService && (
-                <p className="service-note">
-                  Confirm collection or report blocked access. The demo resumes automatically after two minutes.
-                </p>
-              )}
               <div className="collector-actions">
                 {next.status !== "arrived" && (
                   <button
@@ -251,7 +318,11 @@ export default function CollectorPage() {
                     {copy.collect}
                   </button>
                 )}
-                <button className="secondary-button danger-text" disabled={busy} onClick={() => act("blocked")}>
+                <button
+                  className="secondary-button danger-text"
+                  disabled={busy}
+                  onClick={() => act("blocked")}
+                >
                   <AlertOctagon />
                   {copy.blocked}
                 </button>
@@ -264,8 +335,8 @@ export default function CollectorPage() {
                 <p className="eyebrow">{copy.proofEyebrow}</p>
                 <h2 className="title">{report.title}</h2>
                 <p className="muted">
-                  Before/after evidence is re-encoded in the browser and persisted privately. Recorded coordinates
-                  and every checklist item are required before the report can become cleaned.
+                  Before/after evidence is re-encoded in the browser and persisted privately. Recorded
+                  coordinates and every checklist item are required before the report can become cleaned.
                 </p>
                 {proofStatus === "error" && (
                   <p className="danger-text" role="alert">
@@ -298,21 +369,9 @@ export default function CollectorPage() {
                   <button
                     type="button"
                     className={gps ? "proof-captured" : ""}
-                    onClick={() => {
-                      const fallback = () => setGps({ coords: report.location, mode: "demo" });
-                      if (!navigator.geolocation) {
-                        fallback();
-                        return;
-                      }
-                      navigator.geolocation.getCurrentPosition(
-                        (position) =>
-                          setGps({
-                            coords: { lat: position.coords.latitude, lng: position.coords.longitude },
-                            mode: "captured",
-                          }),
-                        fallback,
-                        { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 },
-                      );
+                    onClick={async () => {
+                      const coords = await locate();
+                      setGps(coords ? { coords, mode: "captured" } : undefined);
                     }}
                   >
                     <MapPin />
@@ -320,9 +379,7 @@ export default function CollectorPage() {
                     <span>
                       {gps?.mode === "captured"
                         ? `Captured · ${gps.coords.lat.toFixed(4)}, ${gps.coords.lng.toFixed(4)}`
-                        : gps?.mode === "demo"
-                          ? "Demo stop coordinate · permission unavailable"
-                          : copy.capture}
+                        : copy.capture}
                     </span>
                   </button>
                 </div>
@@ -363,7 +420,9 @@ export default function CollectorPage() {
                         ? "Done"
                         : trip.arrivals[stop.sequence - 1] + " " + copy.minutes}
                     </small>
-                    <span className={`status-chip status-${stop.status}`}>{stop.status.replaceAll("_", " ")}</span>
+                    <span className={`status-chip status-${stop.status}`}>
+                      {stop.status.replaceAll("_", " ")}
+                    </span>
                   </div>
                 </li>
               ))}
@@ -372,5 +431,65 @@ export default function CollectorPage() {
         </aside>
       </div>
     </AtlasShell>
+  );
+}
+
+// Sharing is opt-in and ends when the route changes or this view closes.
+function SharePosition({ routeId }: { routeId: string }) {
+  const [enabled, toggle] = useState(false);
+  const { push, setError } = useOperations();
+  const sample = useEffectEvent(async (pos: GeolocationPosition) => {
+    if (!enabled || document.hidden) return;
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    if (accuracy > 100) {
+      setError("GPS accuracy is low. Waiting for a clearer fix.");
+      return;
+    }
+    await push("collector/location", { routeId, location: { lat, lng }, sampledAt: pos.timestamp });
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    let last = 0,
+      active = true;
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!active || document.hidden || Date.now() - last < 15000) return;
+        last = Date.now();
+        void sample(pos);
+      },
+      () => {
+        if (active) {
+          toggle(false);
+          setError("Location sharing stopped. Check GPS and permission.");
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 },
+    );
+    return () => {
+      active = false;
+      navigator.geolocation.clearWatch(id);
+    };
+  }, [enabled, setError]);
+  return (
+    <div className="panel">
+      <button
+        type="button"
+        className="quiet-button"
+        aria-pressed={enabled}
+        onClick={() => {
+          if (!navigator.geolocation) {
+            setError("GPS is unavailable on this device.");
+            return;
+          }
+          toggle(!enabled);
+        }}
+      >
+        <Navigation size={17} />
+        {enabled ? "Stop sharing GPS" : "Share GPS until arrival"}
+      </button>
+      <p>
+        While this page is visible, share your truck’s position with operations up to once every 15 seconds.
+      </p>
+    </div>
   );
 }

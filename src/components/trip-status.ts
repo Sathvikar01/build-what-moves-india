@@ -1,15 +1,15 @@
-import type { DemoState } from "../domain/types";
-import { travelMinutes, DEMO_TIME_SCALE, TRUCK_SPEED_KMH } from "../domain/travel";
+import type { Operations } from "../domain/operations";
+import { travelMinutes, TRUCK_SPEED_KMH } from "../domain/travel";
 
 export const formatKm = (km: number) => (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km");
 
-export function tripStatusFor(state: DemoState, replayKm?: number) {
+export function tripStatusFor(state: Operations, replayKm?: number) {
   const lead = state.route.roadPathByVehicle[0];
   if (!lead) return null;
   const dc = state.dayCycle;
   const replay = replayKm !== undefined;
   const stops = state.route.routes.find((r) => r.vehicleId === lead.vehicleId)?.stops ?? [];
-  const parked = !replay && dc.phase === "at_depot";
+  const parked = !replay && dc.phase === "at_depot" && state.route.status !== "proposed";
   const totalKm = lead.distanceKm;
   const progressKm = Math.min(totalKm, replayKm ?? dc.progressKm);
   const remainingKm = totalKm - progressKm;
@@ -34,11 +34,11 @@ export function tripStatusFor(state: DemoState, replayKm?: number) {
         ? "Returning to depot"
         : (servicing ? "Collecting at " : "Next · ") + (index + 1) + ". " + nextStopLabel;
   const sub = parked
-    ? "Next shift in " + Math.ceil(dc.nextDepartureInMinutes / 60) + " hr"
+    ? "Ready for dispatch"
     : (servicing ? "Collection in progress" : formatKm(legKm) + " · " + etaToNextMinutes + " min") +
-      " · " +
-      (state.route.roadGeometrySource === "osm_overpass" ? "OSM roads" : "Demo grid") +
-      (replay ? "" : " · " + TRUCK_SPEED_KMH + " km/h · " + DEMO_TIME_SCALE + "×");
+      " · Estimate at " +
+      TRUCK_SPEED_KMH +
+      " km/h";
   return {
     totalKm,
     remainingKm,
@@ -58,26 +58,3 @@ export function tripStatusFor(state: DemoState, replayKm?: number) {
   };
 }
 export type TripStatus = NonNullable<ReturnType<typeof tripStatusFor>>;
-
-// The pilot simulates one resident. A truck's next job may be for someone
-// else, so a pickup estimate must be tied to that resident's requested work.
-export function pickupStatusFor(state: DemoState, trip = tripStatusFor(state)) {
-  const latest = state.signals.find((signal) => signal.id.startsWith("sig-api-"));
-  const workId = latest?.id ?? "user-pickup";
-  const index = state.route.routes[0]?.stops.findIndex((s) => s.workId === workId) ?? -1;
-  const collected = latest
-    ? latest.status === "collected"
-    : state.userLocation?.servedOnDay === state.dayCycle.day;
-  const etaMinutes = trip?.arrivals[index] ?? null;
-  const reason = state.route.unassigned.find((item) => item.id === workId)?.reason;
-  const status = collected
-    ? "collected"
-    : reason?.startsWith("Outside")
-      ? "outside_pilot"
-      : reason?.startsWith("Blocked")
-        ? "blocked"
-        : etaMinutes === null
-          ? "queued"
-          : "assigned";
-  return { workId, status, etaMinutes };
-}

@@ -1,24 +1,9 @@
-# Bengaluru Smart Waste
+# Bengaluru Smart Waste interface
 
-## Home
+The shared header identifies the current workspace, account and language. The footer links to service coverage, privacy, sign-in or the current workspace, and OpenStreetMap attribution. Public pages contain no operational coordinates.
 
-The Bengaluru street illustration sits beside the two resident actions. The collection map includes the simulated vehicle, numbered stops and depot. The three workspace links open the matching demo role at sign-in. Use sample data for all demonstrations.
+DM Sans and Noto Sans Kannada are self-hosted. Forest green indicates primary actions, blue shows the current leg, periwinkle shows upcoming streets, and dashed grey marks travel already completed. Numbered pins and the stop list share their visit order. The truck icon shows the last recorded position except during a labelled route preview. Use Fit map to recover the full extent. Dragging exits follow mode.
 
-![Home on desktop](docs/home.jpg)
+The map uses one Leaflet view, a local street canvas and an SVG route. Both layers use the same coordinates with simplification disabled. Keep the route on connected street segments, including the first and last metres. Show the submitted collection site separately. Do not draw connectors through buildings.
 
-## Operations
-
-BBMP puts the map beside the priority queue or stop sequence. The Vehicle routes tab shows the current plan, distance including return, remaining time and unassigned work. Open any stop for the dispatch explanation. A separate replay cursor lets reviewers pause and scrub through a plan without moving the live truck.
-
-![Vehicle routes with local street map](docs/vehicle-routes.jpg)
-
-## Field work
-
-Collectors and citizens use a task column and a sticky map. Below 940 px the map sits above the tasks. The collector records arrival, collection or blocked access. The proof form follows the serviced report as the vehicle moves on.
-
-## Visual rules
-
-- Use the tokens in `app/styles/tokens.css` for ink, neutral surfaces, green actions, borders and focus. Keep detail text at a readable contrast on light backgrounds.
-- Use DM Sans for Latin and Noto Sans Kannada for Kannada. Both load locally. Use tabular numerals for distances and estimates.
-- Number route stops in both map and list order. Use solid blue for the current leg, periwinkle for future legs, dashed grey for travelled road and D for the depot.
-- Keep the map location list keyboard accessible. Preserve the local road overlay when remote tiles fail. Respect reduced motion by placing the truck directly at reported positions and opening replay paused.
+On narrow screens, the map and work panels stack. The stop list, location list, status text and form errors provide alternatives to map-only interaction. Test keyboard navigation, reduced motion, high pixel density and location denial when changing these views.

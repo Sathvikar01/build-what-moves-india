@@ -1,142 +1,123 @@
 "use client";
-
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Building2, Recycle, Route } from "lucide-react";
-import { useAuth, type DemoRole } from "../../src/components/auth";
-import { useDemo } from "../../src/components/demo-provider";
-import { uiCopy } from "../../src/data/copy";
-
-const roleMeta: { id: DemoRole; icon: typeof Recycle; hint: { en: string; kn: string } }[] = [
-  {
-    id: "citizen",
-    icon: Recycle,
-    hint: { en: "Report waste and track cleanup", kn: "ತ್ಯಾಜ್ಯ ವರದಿ ಮಾಡಿ ಮತ್ತು ಸ್ವಚ್ಛಗೊಳಿಸುವಿಕೆಯನ್ನು ಟ್ರ್ಯಾಕ್ ಮಾಡಿ" },
-  },
-  { id: "bbmp", icon: Building2, hint: { en: "Operate the control room", kn: "ನಿಯಂತ್ರಣ ಕೊಠಡಿ ನಿರ್ವಹಿಸಿ" } },
-  {
-    id: "collector",
-    icon: Route,
-    hint: { en: "Follow your route and submit proof", kn: "ನಿಮ್ಮ ಮಾರ್ಗವನ್ನು ಹಿಂಬಾಲಿಸಿ ಮತ್ತು ಪುರಾವೆ ಸಲ್ಲಿಸಿ" },
-  },
-];
-
-const roleHome: Record<DemoRole, string> = { citizen: "/citizen", bbmp: "/bbmp", collector: "/collector" };
-
-export default function LoginPage() {
-  const { locale, setLocale } = useDemo();
-  const copy = uiCopy[locale].login;
-  const { login } = useAuth();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [role, setRole] = useState<DemoRole>("citizen");
-  const [error, setError] = useState("");
-
+import { useEffect, useState } from "react";
+import { ArrowRight, Recycle } from "lucide-react";
+import { useAuth } from "../../src/components/auth";
+import { useOperations } from "../../src/components/operations-provider";
+export default function Login() {
+  const [register, toggle] = useState(false),
+    [error, show] = useState(""),
+    [busy, wait] = useState(false);
+  const user = useAuth();
+  const [available, setAvailable] = useState<boolean>();
   useEffect(() => {
-    const next = new URLSearchParams(window.location.search).get("next");
-    const target = roleMeta.find((item) => roleHome[item.id] === next);
-    if (target) queueMicrotask(() => setRole(target.id));
+    fetch("/api/health", { cache: "no-store" })
+      .then((r) => setAvailable(r.ok))
+      .catch(() => setAvailable(false));
   }, []);
-
-  function submit(e: React.FormEvent) {
+  const kn = useOperations().locale === "kn";
+  const login = kn ? "ಸೈನ್ ಇನ್" : "Sign in",
+    signup = kn ? "ಖಾತೆ ತೆರೆಯಿರಿ" : "Create resident account";
+  useEffect(() => {
+    if (user) location.replace("/" + user.role);
+  }, [user]);
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const digits = phone.replace(/\D/g, "");
-    if (!name.trim()) {
-      setError(copy.errors.name);
-      return;
+    wait(true);
+    show("");
+    try {
+      const r = await fetch(register ? "/api/auth/register" : "/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))),
+      });
+      const result = await r.json();
+      if (r.ok) {
+        location.replace("/" + result.data.role);
+        return;
+      }
+      show(result.error);
+    } catch {
+      show("Could not connect. Try again.");
     }
-    if (digits.length !== 10) {
-      setError(copy.errors.phone);
-      return;
-    }
-    login({ name: name.trim(), phone: digits, role });
-    window.location.href = roleHome[role];
+    wait(false);
   }
-
   return (
-    <main className="login-shell" lang={locale === "kn" ? "kn" : "en"}>
+    <main className="login-shell">
       <div className="login-card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span className="brand-mark" aria-hidden="true">
+        <Link href="/" className="app-brand">
+          <span className="brand-mark">
             <Recycle />
           </span>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              type="button"
-              className="quiet-button"
-              onClick={() => setLocale(locale === "en" ? "kn" : "en")}
-              aria-label="Switch language"
-            >
-              {locale === "en" ? "ಕನ್ನಡ" : "English"}
-            </button>
-            <Link className="quiet-button" style={{ textDecoration: "none" }} href="/">
-              <ArrowLeft size={16} />
-              {copy.back}
-            </Link>
-          </div>
-        </div>
-        <h1>{copy.title}</h1>
-        <p>{copy.sub}</p>
-        <form onSubmit={submit} noValidate>
-          <label>
-            <span>{copy.name}</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={60} />
-          </label>
-          <label>
-            <span>{copy.phone}</span>
-            <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              inputMode="numeric"
-              maxLength={12}
-              placeholder="9876543210"
-            />
-          </label>
-          <label>
-            <span>{copy.role}</span>
-          </label>
-          <div className="login-roles" role="radiogroup" aria-label={copy.role}>
-            {roleMeta.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  type="button"
-                  key={item.id}
-                  role="radio"
-                  aria-checked={role === item.id}
-                  className={role === item.id ? "active" : ""}
-                  onClick={() => setRole(item.id)}
-                >
-                  <Icon size={18} />
-                  <span>
-                    {copy.roles[item.id]}
-                    <small lang={locale === "kn" ? "en" : "kn"}>
-                      {locale === "kn" ? item.hint.en : item.hint.kn}
-                    </small>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {error && (
-            <p className="danger-text" role="alert" style={{ margin: 0, fontSize: 12 }}>
-              {error}
+          Bengaluru Smart Waste
+        </Link>
+        <h1>{register ? signup : login}</h1>
+        <p>
+          {register
+            ? "Request pickups and track your reports in Mahadevapura."
+            : "Residents, collectors and operations staff can sign in here."}
+        </p>
+        {available === false ? (
+          <div className="field-panel">
+            <p role="alert" className="danger-text">
+              Account services are unavailable. Please try again later.
             </p>
-          )}
-          <button type="submit" className="primary-button wide-button">
-            {copy.submit}
-          </button>
-          <button
-            type="button"
-            className="secondary-button wide-button"
-            onClick={() => {
-              login({ name: "Demo", phone: "", role });
-              window.location.href = roleHome[role];
-            }}
-          >
-            {locale === "kn" ? "ಡೆಮೊ ತೆರೆಯಿರಿ" : "Explore demo"} · {copy.roles[role]}
-          </button>
-        </form>
+            <button className="secondary-button" onClick={() => location.reload()}>
+              Retry
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit}>
+            <label>
+              {kn ? "ಬಳಕೆದಾರರ ಹೆಸರು" : "Username"}
+              <input
+                name="username"
+                autoComplete="username"
+                required
+                minLength={3}
+                maxLength={40}
+                pattern="[A-Za-z0-9._\-]{3,40}"
+                title="3 to 40 letters, numbers, dots, hyphens or underscores"
+              />
+            </label>
+            <label>
+              {kn ? "ಗುಪ್ತಪದ" : "Password"}
+              <input
+                name="password"
+                autoComplete={register ? "new-password" : "current-password"}
+                required
+                minLength={12}
+                maxLength={128}
+                type="password"
+              />
+            </label>
+            {register && (
+              <small>
+                Use at least 12 characters. <Link href="/data-assumptions">Service & privacy</Link>
+              </small>
+            )}
+            {error && (
+              <p className="danger-text" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="primary-button" disabled={busy}>
+              {busy ? "…" : register ? signup : login}
+              <ArrowRight size={18} />
+            </button>
+            <button
+              className="quiet-button"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                toggle(!register);
+                show("");
+              }}
+            >
+              {register ? login : signup}
+            </button>
+          </form>
+        )}
       </div>
     </main>
   );

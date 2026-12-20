@@ -1,6 +1,31 @@
-import { fail,ok,requireIdempotency,requireRole } from "../../../src/server/http";
-import { registerUploadedAsset } from "../../../src/server/store";
+import sharp from "sharp";
+import { mutate } from "@/src/server/http";
+import { endpoint, Problem } from "@/src/server/db";
 
-const MAX=5*1024*1024;
-function signature(bytes:Uint8Array){if(bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return "image/jpeg";if(bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47)return "image/png";if(new TextDecoder().decode(bytes.slice(0,4))==="RIFF"&&new TextDecoder().decode(bytes.slice(8,12))==="WEBP")return "image/webp";return null}
-export async function POST(request:Request){const denied=requireRole(request,["citizen","collector"]);if(denied)return denied;if(!requireIdempotency(request))return fail(400,"IDEMPOTENCY_REQUIRED","Provide idempotency-key.");const form=await request.formData().catch(()=>null);const photo=form?.get("photo");if(!(photo instanceof File))return fail(422,"PHOTO_REQUIRED","Attach a JPEG, PNG or WebP photo.");if(photo.size>MAX)return fail(413,"PHOTO_TOO_LARGE","Photo must be 5 MB or smaller.");const bytes=new Uint8Array(await photo.arrayBuffer());const contentType=signature(bytes);if(!contentType||contentType!==photo.type)return fail(415,"PHOTO_SIGNATURE_INVALID","The file signature does not match an allowed image type.");const role=request.headers.get("x-demo-role")==="collector"?"collector":"citizen";const key=`evidence/${crypto.randomUUID()}`;registerUploadedAsset(key,{contentType,bytes,role,storedAt:new Date().toISOString(),storage:"memory"});return ok({assetId:key,contentType,bytes:photo.size,privacy:"private",storage:"Private in-memory demo store (resets with the scenario)",exifPolicy:"Browser re-encoded before upload"},201)}
+export function POST(request: Request) {
+  return endpoint(() =>
+    mutate(request, "uploads", ["citizen", "collector"], async (db, user) => {
+      if (Number(request.headers.get("content-length")) > 4200000)
+        throw new Problem(413, "Upload a smaller image.");
+      const photo = (await request.formData()).get("photo");
+      if (!(photo instanceof File) || photo.size > 4000000)
+        throw new Problem(422, "Choose a valid photo up to 4 MB.");
+      const image = sharp(Buffer.from(await photo.arrayBuffer()), { limitInputPixels: 16000000 });
+      const meta = await image.metadata().catch(() => null);
+      if (!meta || !["webp", "jpeg", "png"].includes(meta.format))
+        throw new Problem(415, "Choose JPEG, PNG or WebP.");
+      const bytes = await image
+        .rotate()
+        .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
+        .webp()
+        .toBuffer()
+        .catch(() => null);
+      if (!bytes) throw new Problem(422, "Unable to process photo.");
+      const result = await db.query("INSERT INTO vmh.assets(owner_id,content) VALUES($1,$2) RETURNING id", [
+        user.id,
+        bytes,
+      ]);
+      return { assetId: result.rows[0].id, message: "Photo stored" };
+    }),
+  );
+}

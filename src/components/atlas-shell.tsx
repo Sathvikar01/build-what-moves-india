@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { AppHeader } from "./app-header";
 
-/** Shared navigation for the three pilot roles. */
+/** Shared navigation for the three roles. */
 export function AtlasShell({ role, children }: { role: "citizen" | "bbmp" | "collector"; children: ReactNode }) {
   return <main className="atlas-main">
     <a className="skip-link" href="#atlas-content">Skip to content</a>

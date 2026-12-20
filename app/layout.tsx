@@ -1,14 +1,18 @@
+import { Footer } from "../src/components/app-header";
 import type { Metadata } from "next";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/noto-sans-kannada";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
-import { DemoProvider } from "../src/components/demo-provider";
+import { OperationsProvider } from "../src/components/operations-provider";
 import { AuthProvider } from "../src/components/auth";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  title: "Bengaluru Smart Waste | Mahadevapura Pilot",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ||
+      (process.env.VERCEL_URL ? "https://" + process.env.VERCEL_URL : "http://localhost:3000"),
+  ),
+  title: "Bengaluru Smart Waste | Mahadevapura",
   description: "Explainable citizen-to-cleanup waste operations for Bengaluru.",
   icons: { icon: "/favicon.svg" },
   openGraph: {
@@ -37,7 +41,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="en">
       <body>
         <AuthProvider>
-          <DemoProvider>{children}</DemoProvider>
+          <OperationsProvider>
+            {children}
+            <Footer />
+          </OperationsProvider>
         </AuthProvider>
       </body>
     </html>

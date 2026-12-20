@@ -1,2 +1,13 @@
-import { getState } from "../../../src/server/store";import { fail,ok } from "../../../src/server/http";
-export const dynamic="force-dynamic";export async function GET(request:Request){const url=new URL(request.url);const rawCursor=url.searchParams.get("cursor")??"0";const rawLimit=url.searchParams.get("limit")??"100";const cursor=Number(rawCursor);const limit=Number(rawLimit);if(!Number.isFinite(cursor)||cursor<0)return fail(422,"VALIDATION_FAILED","cursor must be a non-negative integer.");if(!Number.isFinite(limit)||limit<1||limit>100)return fail(422,"VALIDATION_FAILED","limit must be an integer between 1 and 100.");const topics=url.searchParams.get("topics")?.split(",").filter(Boolean);const events=getState().events.filter(e=>e.cursor>cursor&&(!topics?.length||topics.some(t=>e.type.startsWith(t)))).slice(0,Math.floor(limit));return ok({events,nextCursor:events.at(-1)?.cursor??cursor},200,events.at(-1)?.cursor??cursor)}
+import { endpoint, send, transaction } from "@/src/server/db";
+import { account } from "@/src/server/session";
+import { snapshot } from "@/src/server/store";
+export function GET() {
+  return endpoint(async () => {
+    const user = await account();
+    const state = await transaction(async (db) => {
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+      return snapshot(db, user);
+    });
+    return send(state.events);
+  });
+}

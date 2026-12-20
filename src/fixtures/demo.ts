@@ -1,8 +1,8 @@
 import { calculatePriority } from "../domain/priority";
 import { optimizeRoutes, type WorkStop } from "../domain/optimizer";
 import { recommendBins, type PlacementCandidateInput } from "../domain/placement";
-import type { DemoState, GarbageReport, SmartBin, SourceMeta, Vehicle, WasteSignal } from "../domain/types";
-import { MOCK_USER_LOCATION } from "./locations";
+import type {DemoState} from "./types";import type { GarbageReport, SmartBin, SourceMeta, Vehicle, WasteSignal } from "../domain/types";
+export const MOCK_USER_LOCATION={lat:12.9722,lng:77.7465};
 
 export const DEMO_NOW = "2026-08-21T12:00:00.000Z";
 export const SYNTHETIC_SOURCE: SourceMeta = { kind:"synthetic_demo", label:"Deterministic hackathon scenario · seed 4242", isSynthetic:true };

@@ -1,2 +1,13 @@
-import { getState } from "../../../../src/server/store";import { ok,requireRole } from "../../../../src/server/http";
-export async function GET(request:Request){const denied=requireRole(request,["bbmp","collector"]);if(denied)return denied;return ok(getState().route)}
+import { endpoint, send, transaction } from "@/src/server/db";
+import { account } from "@/src/server/session";
+import { snapshot } from "@/src/server/store";
+export function GET() {
+  return endpoint(async () => {
+    const user = await account(["bbmp", "collector"]);
+    const state = await transaction(async (db) => {
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+      return snapshot(db, user);
+    });
+    return send(state.route);
+  });
+}

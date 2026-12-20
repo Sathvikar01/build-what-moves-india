@@ -1,2 +1,13 @@
-import { getState } from "../../../../src/server/store";import { ok,requireRole } from "../../../../src/server/http";
-export const dynamic="force-dynamic";export async function GET(request:Request){const denied=requireRole(request,["bbmp"]);if(denied)return denied;const s=getState();return ok({kpis:{openReports:s.reports.filter(r=>r.status!=="confirmed").length,urgentReports:s.reports.filter(r=>r.priority.audit.effectiveScore>=75&&r.status!=="confirmed").length,activeSignals:s.signals.filter(x=>x.status!=="collected").length,vehiclesEnRoute:s.vehicles.filter(v=>v.status==="en_route"||v.status==="collecting").length,binsAbove80:s.bins.filter(b=>b.fillPercent>=80).length,cleanupConfirmedToday:s.reports.filter(r=>r.status==="confirmed").length},vehicles:s.vehicles,bins:s.bins,activeRoute:s.route,recentEvents:s.events.slice(-30),syntheticTelemetry:true},200,s.events.at(-1)?.cursor)}
+import { endpoint, send, transaction } from "@/src/server/db";
+import { account } from "@/src/server/session";
+import { snapshot } from "@/src/server/store";
+export function GET() {
+  return endpoint(async () => {
+    const user = await account(["bbmp"]);
+    const state = await transaction(async (db) => {
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+      return snapshot(db, user);
+    });
+    return send(state);
+  });
+}

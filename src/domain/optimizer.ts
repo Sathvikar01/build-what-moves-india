@@ -8,7 +8,6 @@ import type {
   Vehicle,
 } from "./types";
 import { haversineKm } from "./geo";
-import { pathLengthKm, routeOnRoads } from "./road-graph";
 
 import { travelMinutes, TRUCK_SPEED_KMH } from "./travel";
 export { haversineKm };
@@ -38,8 +37,6 @@ export interface OptimizeOptions {
   elapsedMinutes?: number;
   depot?: GeoPoint;
   // Exact shortest-path ROAD distances (km) measured over the OSM snapshot.
-  // Any missing entry falls back to the labelled Haversine estimate, so
-  // client-side optimistic calls without network access keep working.
   roadDistanceMatrix?: RoadDistanceMatrix;
 }
 
@@ -53,13 +50,18 @@ export interface RoadDistanceMatrix {
 
 // Resolves the km travelled between two points of a round. `fromId` is null
 // when `from` is the vehicle's live location.
-export type LegKm = (args: { from: GeoPoint; fromId: string | null; vehicleId: string; to: WorkStop }) => number;
+export type LegKm = (args: {
+  from: GeoPoint;
+  fromId: string | null;
+  vehicleId: string;
+  to: WorkStop;
+}) => number;
 
 const haversineLegKm: LegKm = ({ from, to }) => haversineKm(from, to.location);
 
 function makeLegKm(matrix: RoadDistanceMatrix | undefined): LegKm {
   if (!matrix) return haversineLegKm;
-  return ({ from, fromId, vehicleId, to }) => {
+  return ({ fromId, vehicleId, to }) => {
     if (fromId !== null) {
       const road = matrix.betweenStops[`${fromId}>${to.id}`];
       if (road !== undefined) return road;
@@ -67,7 +69,7 @@ function makeLegKm(matrix: RoadDistanceMatrix | undefined): LegKm {
       const road = matrix.fromVehicle[vehicleId]?.[to.id];
       if (road !== undefined) return road;
     }
-    return haversineKm(from, to.location);
+    throw Error("Missing directed road distance");
   };
 }
 
@@ -192,7 +194,7 @@ function scoreRoutes(
 }
 
 // Incremental feasibility state for one vehicle's partial route. Mirrors the
-// demo's operating constraints: capacity, 45 km route distance, ≤8 stops and
+// operating constraints: capacity, 45 km route distance, ≤8 stops and
 // a 480-minute shift including the depot leg.
 interface WalkState {
   from: GeoPoint;
@@ -423,7 +425,17 @@ export function optimizeRoutes(
   for (let iteration = 0; iteration < ACO_ITERATIONS; iteration++) {
     let roundBest: Candidate | undefined;
     for (let ant = 0; ant < ACO_ANTS; ant++) {
-      const candidate = construct(vehicles, stops, weights, pheromone, rng, locked, forcedFirst, legKm, options);
+      const candidate = construct(
+        vehicles,
+        stops,
+        weights,
+        pheromone,
+        rng,
+        locked,
+        forcedFirst,
+        legKm,
+        options,
+      );
       if (!roundBest || candidate.score > roundBest.score) roundBest = candidate;
       if (!best || candidate.score > best.score) best = candidate;
     }
@@ -448,34 +460,7 @@ export function optimizeRoutes(
     };
   const assigned = new Set(best.routes.flatMap((r) => r.stops.map((s) => s.id)));
   const unavailable = vehicles.every((v) => v.status === "offline");
-  // Road geometry for the ACO decision: each vehicle gets a full round trip on
-  // the A* street grid — current location → ACO-ordered stops → back to origin
-  // — plus the cumulative distance of every stop along that path so the map
-  // can animate stop-and-go collection and honest ETAs.
-  const roadPathByVehicle = best.routes
-    .filter((r) => r.stops.length > 0)
-    .map((r) => {
-      const vehicle = vehicles.find((v) => v.id === r.vehicle.id);
-      const origin = vehicle?.location ?? r.stops[0].location;
-      const path = [origin];
-      const stopDistances: number[] = [];
-      let total = 0;
-      for (const target of [...r.stops.map((stop) => stop.location), options.depot ?? origin]) {
-        const leg = routeOnRoads([path.at(-1)!, target]);
-        path.push(...leg.slice(1));
-        total += pathLengthKm(leg);
-        stopDistances.push(total);
-      }
-      stopDistances.pop();
-      return {
-        vehicleId: r.vehicle.id,
-        path,
-        distanceKm: Number(total.toFixed(3)),
-        stopPoints: r.stops.map((s) => s.location),
-        stopDistancesKm: stopDistances,
-      };
-    });
-  const leadRoad = roadPathByVehicle[0];
+  // The dispatcher traces the chosen sequence on the directed road graph.
   const vehicleRoutes = best.routes.map(({ vehicle, stops: rawStops }) => {
     let from = vehicle.location,
       fromId = null as string | null,
@@ -521,7 +506,7 @@ export function optimizeRoutes(
         explanation: `${explanation} Travel uses ${matrix ? "shortest-path OSM road distances" : "a labelled Haversine x 1.25 road estimate"} at ${TRUCK_SPEED_KMH} km/h; projected load is ${Math.round((load / vehicle.capacityLitres) * 100)}%.`,
         distanceKm: Number(distance.toFixed(2)),
         locked: isLocked || isForced,
-        distanceSource: "haversine_road_estimate",
+        distanceSource: matrix ? "osm_overpass" : "haversine_road_estimate",
         reasonCodes,
         capacityImpact: {
           volumeLitres: stop.volumeLitres,
@@ -564,10 +549,10 @@ export function optimizeRoutes(
     totalDistanceKm: Number(vehicleRoutes.reduce((s, r) => s + r.totalDistanceKm, 0).toFixed(2)),
     totalMinutes: vehicleRoutes.reduce((s, r) => s + r.totalMinutes, 0),
     fallbackUsed: stops.length > 0 && assigned.size === 0,
-    distanceMode: "haversine_road_estimate",
-    roadPath: leadRoad?.path ?? [],
-    roadDistanceKm: leadRoad?.distanceKm ?? 0,
-    roadPathByVehicle,
-    roadGeometrySource: "synthetic_grid",
+    distanceMode: matrix ? "osm_overpass" : "haversine_road_estimate",
+    roadPath: [],
+    roadDistanceKm: 0,
+    roadPathByVehicle: [],
+    roadGeometrySource: "unrouted",
   };
 }

@@ -1,34 +1,24 @@
-import { fail } from "../../../../src/server/http";
-import { getUploadedAsset } from "../../../../src/server/store";
-
-export const dynamic="force-dynamic";
-// Serves previously uploaded evidence to signed-in demo roles so the loop can
-// close visually: citizens see the collector's before/after proof and BBMP
-// sees report evidence in the audit. Access still requires a demo role header
-// (the demo guard, not real authentication) exactly like every other endpoint.
-export async function GET(request:Request,{params}:{params:Promise<{assetId:string}>}){
-  // <img> elements cannot attach custom headers, so same-origin document
-  // embeds are authenticated by referer instead of x-demo-role. Direct
-  // cross-origin fetches/hotlinks still get 403 (demo guard, not real auth).
-  const role=request.headers.get("x-demo-role");
-  let authorized=role==="citizen"||role==="bbmp"||role==="collector";
-  if(!authorized){
-    const referer=request.headers.get("referer");
-    try{authorized=new URL(referer??"" ).origin===new URL(request.url).origin}catch{authorized=false}
-  }
-  if(!authorized)return fail(403,"DEMO_ROLE_FORBIDDEN","Evidence requires a demo role header or a same-origin embed.");
-  const {assetId}=await params;
-  const key=decodeURIComponent(assetId);
-  const id=key.startsWith("evidence/")?key:`evidence/${key}`;
-  const asset=getUploadedAsset(id);
-  if(!asset)return fail(404,"ASSET_NOT_FOUND","That evidence asset is not in the demo store. It may have been reset or evicted.");
-  return new Response(asset.bytes as BodyInit,{
-    status:200,
-    headers:{
-      "content-type":asset.contentType,
-      "cache-control":"private,max-age=300",
-      "content-disposition":"inline",
-      "x-evidence-privacy":"private-demo-store",
-    },
+import { database, endpoint, Problem } from "@/src/server/db";
+import { account } from "@/src/server/session";
+import { z } from "zod";
+export async function GET(_: Request, ctx: { params: Promise<{ assetId: string }> }) {
+  return endpoint(async () => {
+    const user = await account();
+    const id = z.uuid().parse((await ctx.params).assetId);
+    const result = await database().query(
+      `SELECT a.content FROM vmh.assets a LEFT JOIN vmh.jobs j ON j.id=a.job_id
+   WHERE a.id=$1 AND ((a.owner_id=$2 AND a.job_id IS NULL) OR j.owner_id=$2 OR ($3='bbmp' AND j.id IS NOT NULL) OR
+   ($3='collector' AND EXISTS(SELECT 1 FROM vmh.dispatch WHERE snapshot->>'assignedCollector'=($2::uuid)::text
+   AND snapshot->'route'->>'status'='published' AND snapshot->'route'->'routes'->0->'stops' @> jsonb_build_array(jsonb_build_object('workId',j.id)))))`,
+      [id, user.id, user.role],
+    );
+    if (!result.rowCount) throw new Problem(404, "Photo unavailable.");
+    return new Response(new Uint8Array(result.rows[0].content), {
+      headers: {
+        "Content-Type": "image/webp",
+        "Cache-Control": "private, no-store",
+        "Cross-Origin-Resource-Policy": "same-origin",
+      },
+    });
   });
 }

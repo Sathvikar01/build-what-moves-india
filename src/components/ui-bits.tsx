@@ -5,7 +5,7 @@ import Image from "next/image";
 import { CheckCircle2 } from "lucide-react";
 
 // ─── Loading skeleton ────────────────────────────────────────────────────────
-export function SkeletonBlock({rows=3,label="Loading live scenario…"}:{rows?:number;label?:string}){
+export function SkeletonBlock({rows=3,label="Loading workspace…"}:{rows?:number;label?:string}){
   return <div className="skeleton-block" role="status" aria-live="polite" aria-label={label}>
     {Array.from({length:rows},(_,index)=><span key={index} className={`skeleton-line skeleton-${index%3}`} style={{width:`${88-index*17}%`}}/>)}
   </div>;

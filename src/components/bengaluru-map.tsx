@@ -3,13 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Focus, LocateFixed, Navigation2 } from "lucide-react";
 import type { LayerGroup, Map as LeafletMap, Marker, Polyline } from "leaflet";
-import { MAP_ATTRIBUTION, MAP_TILE_URL } from "../config/map";
-import { MAHADEVAPURA_CENTER } from "../data/locations";
+
+import { MAHADEVAPURA_CENTER, MAHADEVAPURA_LOCATIONS } from "../data/locations";
 import { pointAtDistance, ROAD_BOUNDS, slicePath } from "../domain/road-graph";
 import { roadFactorFor } from "../domain/travel";
 import type { GeoPoint, RoutePlan } from "../domain/types";
 import type { TripStatus } from "./trip-status";
-export { MOCK_USER_LOCATION } from "../data/locations";
 
 export type MapMarker = {
   id: string;
@@ -27,6 +26,7 @@ type Props = {
   tripStatus?: TripStatus | null;
   height?: number | string;
   userLocation?: GeoPoint | null;
+  onSelectLocation?: (point: GeoPoint) => void;
 };
 type MapView = {
   L: typeof import("leaflet");
@@ -62,10 +62,11 @@ export function BengaluruMap({
   markers,
   route,
   vehiclePaths,
-  geometrySource = "synthetic_grid",
+  geometrySource = "osm_overpass",
   tripStatus: trip,
   height = 420,
   userLocation,
+  onSelectLocation,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<MapView | null>(null);
@@ -79,31 +80,66 @@ export function BengaluruMap({
       if (disposed || !root.current) return;
       const map = L.map(root.current, {
         zoomControl: false,
-        scrollWheelZoom: false,
+        scrollWheelZoom: true,
         attributionControl: true,
-        zoomSnap: 0.25,
+        zoomSnap: 1,
+        minZoom: 12,
+        maxZoom: 19,
+        zoomAnimation: false,
+        markerZoomAnimation: false,
       }).setView(pair(MAHADEVAPURA_CENTER), 13);
       map.attributionControl.setPrefix(false);
       map.on("dragstart", () => setFollowing(false));
       L.control.zoom({ position: "topright" }).addTo(map);
       const { minLat, minLng, maxLat, maxLng } = ROAD_BOUNDS;
-      const base = L.imageOverlay(
-        "/api/streets",
-        [
-          [minLat, minLng],
-          [maxLat, maxLng],
-        ],
-        { zIndex: 0, attribution: MAP_ATTRIBUTION },
-      ).addTo(map);
-      const tiles = L.tileLayer(MAP_TILE_URL, { maxZoom: 19, zIndex: 2 }).addTo(map);
-      tiles.once("tileerror", () => {
-        if (disposed) return;
-        tiles.remove();
-        base.bringToFront();
-        setOffline(true);
-      });
+      map.setMaxBounds([
+        [minLat - 0.02, minLng - 0.02],
+        [maxLat + 0.02, maxLng + 0.02],
+      ]);
+      map.attributionControl.addAttribution(
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      );
+      const pane = map.createPane("streetLayer");
+      pane.style.zIndex = "300";
+      pane.style.pointerEvents = "none";
+      const renderer = L.canvas({ pane: "streetLayer", padding: 0.25 });
+      const streets = fetch("/api/streets")
+        .then(async (res) => {
+          if (!res.ok) throw Error();
+          const { major, minor } = (await res.json()) as {
+            major: [number, number][][];
+            minor: [number, number][][];
+          };
+          if (disposed) return;
+          const draw = (points: [number, number][][], color: string, weight: number) =>
+            L.polyline(points, { renderer, interactive: false, smoothFactor: 0, color, weight }).addTo(map);
+          const lanes = draw(minor, "#fff", 2);
+          const border = draw(major, "#d2d9cd", 6);
+          const roads = draw(major, "#fffdf4", 4);
+          function resize() {
+            const width = Math.min(16, Math.max(2, 2 ** (map.getZoom() - 14)));
+            lanes.setStyle({ weight: width });
+            border.setStyle({ weight: width * 1.8 + 2 });
+            roads.setStyle({ weight: width * 1.8 });
+          }
+          resize();
+          map.on("zoomend", resize);
+          for (const { label, location } of Object.values(MAHADEVAPURA_LOCATIONS).slice(0, 8)) {
+            L.marker(pair(location), {
+              interactive: false,
+              keyboard: false,
+              pane: "streetLayer",
+              icon: L.divIcon({ className: "street-label", html: label, iconSize: [130, 18] }),
+            }).addTo(map);
+          }
+          setReady(true);
+        })
+        .catch(() => {
+          if (!disposed) setOffline(true);
+        });
+      void streets;
       const line = (color: string, weight: number, dashArray?: string) =>
-        L.polyline([], { color, weight, dashArray, interactive: false, smoothFactor: 0.35 }).addTo(map);
+        L.polyline([], { color, weight, dashArray, interactive: false, smoothFactor: 0 }).addTo(map);
       view.current = {
         L,
         map,
@@ -118,7 +154,6 @@ export function BengaluruMap({
         view.current?.fit?.();
       });
       observer.observe(root.current);
-      setReady(true);
     });
     return () => {
       disposed = true;
@@ -128,11 +163,21 @@ export function BengaluruMap({
     };
   }, []);
 
+  useEffect(() => {
+    const v = view.current;
+    if (!ready || !v || !onSelectLocation) return;
+    const select = ({ latlng }: { latlng: GeoPoint }) =>
+      onSelectLocation({ lat: latlng.lat, lng: latlng.lng });
+    v.map.on("click", select);
+    return () => {
+      v.map.off("click", select);
+    };
+  }, [ready, onSelectLocation]);
   const lead = vehiclePaths?.[0];
   const points = lead?.path ?? route;
   const vehicle = markers.find((m) => m.kind === "vehicle");
   // Polls deserialize fresh arrays. Compare coordinates, never object identity.
-  const geometry = JSON.stringify(points);
+  const geometry = JSON.stringify(points?.length ? points : (userLocation ?? null));
   const pinKey = JSON.stringify([
     markers.filter((m) => m.kind !== "vehicle"),
     lead?.stopPoints,
@@ -142,7 +187,7 @@ export function BengaluruMap({
   ]);
   useEffect(() => {
     const v = view.current;
-    if (!v) return;
+    if (!v || !ready) return;
     const { L, map, pins } = v;
     pins.clearLayers();
     const stops = lead?.stopPoints ?? [];
@@ -167,20 +212,26 @@ export function BengaluruMap({
         fillColor: colors.user,
         fillOpacity: 1,
       })
-        .bindPopup(popup("Demo location · Whitefield"))
+        .bindPopup(popup("Your location"))
         .addTo(pins);
     const pin = (point: GeoPoint, text: string, kind: string, title: string) => {
       L.marker(pair(point), {
         title,
         zIndexOffset: kind === "next" ? 400 : 50,
-        icon: L.divIcon({ html: text, className: "stop-pin " + kind, iconSize: [28, 28], iconAnchor: [14, 14] }),
+        icon: L.divIcon({
+          html: text,
+          className: "stop-pin " + kind,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        }),
       })
         .bindPopup(popup(title))
         .addTo(pins);
     };
     if (lead?.path.length) pin(lead.path.at(-1)!, "D", "depot", "Collection depot");
     stops.forEach((p, i) => {
-      const kind = trip?.nextStopIndex === i ? "next" : i < (trip?.nextStopIndex ?? stops.length) ? "done" : "";
+      const kind =
+        trip?.nextStopIndex === i ? "next" : i < (trip?.nextStopIndex ?? stops.length) ? "done" : "";
       const match = markers.find(
         (m) => m.kind !== "vehicle" && p.lat === m.location.lat && p.lng === m.location.lng,
       );
@@ -192,6 +243,11 @@ export function BengaluruMap({
       );
     });
     const bounds = L.latLngBounds([
+      ...(!markers.length && !userLocation
+        ? Object.values(MAHADEVAPURA_LOCATIONS)
+            .slice(0, 8)
+            .map((m) => pair(m.location))
+        : []),
       ...(points ?? []).map(pair),
       ...markers.map((m) => pair(m.location)),
       ...(userLocation ? [pair(userLocation)] : []),
@@ -205,10 +261,12 @@ export function BengaluruMap({
           animate: false,
         });
     };
-    if (v.geometry !== geometry || !points) {
+    if (v.geometry !== geometry) {
       v.geometry = geometry;
       v.progress = undefined;
-      v.fit();
+      if (userLocation && !points?.length)
+        map.setView(pair(userLocation), Math.max(15, map.getZoom()), { animate: false });
+      else v.fit();
     }
     // pinKey represents the full stationary layer, excluding truck motion.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,12 +274,23 @@ export function BengaluruMap({
 
   useEffect(() => {
     const v = view.current;
-    if (!v || !vehicle) return;
+    if (!v || !ready) return;
+    if (!vehicle) {
+      v.truck?.remove();
+      delete v.truck;
+      for (const line of [v.current, v.past, v.outline, v.future]) line.setLatLngs([]);
+      return;
+    }
     const { map, L } = v;
     const truck = (v.truck ??= L.marker(pair(vehicle.location), {
       title: vehicle.label,
       zIndexOffset: 1200,
-      icon: L.divIcon({ className: "truck-marker", html: truckIcon, iconSize: [40, 40], iconAnchor: [20, 20] }),
+      icon: L.divIcon({
+        className: "truck-marker",
+        html: truckIcon,
+        iconSize: [40, 40],
+        iconAnchor: [20, 20],
+      }),
     })
       .bindPopup(popup(vehicle.label))
       .addTo(map));
@@ -250,7 +319,8 @@ export function BengaluruMap({
       v.progress = km;
       const position = pointAtDistance(points, km, factor)?.location ?? vehicle.location;
       truck.setLatLng(pair(position));
-      if (following) map.setView(pair(position), Math.max(15, map.getZoom()), { animate: false });
+      if (following && !map.getBounds().pad(-0.23).contains(pair(position)))
+        map.panTo(pair(position), { animate: false });
       v.past.setLatLngs(slicePath(points, 0, km, factor).map(pair));
       v.outline.setLatLngs(slicePath(points, km, trip.totalKm, factor).map(pair));
       v.current.setLatLngs(slicePath(points, km, end, factor).map(pair));
@@ -270,7 +340,13 @@ export function BengaluruMap({
             title="Follow truck"
             aria-label="Follow truck"
             aria-pressed={following}
-            onClick={() => setFollowing(!following)}
+            onClick={() => {
+              if (!following) {
+                const v = view.current;
+                if (v?.truck) v.map.setView(v.truck.getLatLng(), Math.max(16, v.map.getZoom()));
+              }
+              setFollowing(!following);
+            }}
           >
             <LocateFixed size={19} />
           </button>
@@ -287,13 +363,13 @@ export function BengaluruMap({
           <Focus size={19} />
         </button>
       </div>
-      {offline && <small className="offline-map">Local street map</small>}
+      {offline && <small className="offline-map">Street map unavailable. Use the location list.</small>}
       {trip && (
         <div className="route-status">
           <Navigation2 size={20} />
           <div>
             <strong>
-              {trip.replay ? "Replay · " : ""}
+              {trip.replay ? "Preview · " : ""}
               {trip.label}
             </strong>
             <small>{trip.sub}</small>
@@ -303,7 +379,12 @@ export function BengaluruMap({
       <details className="map-access-list">
         <summary>Map locations</summary>
         <ul>
-          {userLocation && <li>Whitefield · demo location</li>}
+          {userLocation && <li>Your location</li>}
+          {!userLocation &&
+            !markers.length &&
+            Object.values(MAHADEVAPURA_LOCATIONS)
+              .slice(0, 8)
+              .map((m) => <li key={m.label}>{m.label}</li>)}
           {markers.map((m) => (
             <li key={m.id}>
               {m.label} · {m.detail ?? m.kind}
