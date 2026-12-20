@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { AppHeader } from "./app-header";
 
-/** Command Atlas shell: floating glass chrome over a full-height page. */
+/** Shared navigation for the three pilot roles. */
 export function AtlasShell({ role, children }: { role: "citizen" | "bbmp" | "collector"; children: ReactNode }) {
   return <main className="atlas-main">
     <a className="skip-link" href="#atlas-content">Skip to content</a>

@@ -2,7 +2,7 @@ export const citizenCopy = {
   en: {
     hero: "Cleaner streets start with one signal.", sub: "Tell the collection team what is waiting near you. Your signal immediately adjusts the demo route.",
     haveWaste: "I have waste", outside: "Waste kept outside", report: "Report garbage", truck: "Your collection truck", bins: "Nearby smart bins", activity: "Your activity",
-    signalDone: "Signal received. The next route has been recalculated.", submit: "Submit report", title: "What do you see?", category: "Waste category", hygiene: "Hygiene risk", obstruction: "Obstruction", cleaned: "Cleaned", partial: "Partly cleaned", present: "Still present",
+    signalDone: "Pickup requested. Check your pickup status above.", submit: "Submit report", title: "What do you see?", category: "Waste category", hygiene: "Hygiene risk", obstruction: "Obstruction", cleaned: "Cleaned", partial: "Partly cleaned", present: "Still present",
     submitPending: "Submitting…", haveWasteHint: "Small household pickup", outsideHint: "Ready at the kerb", sendSignal: "Send signal →",
     titlePlaceholder: "Describe what you see (e.g. overflow beside the gate)",
     categories: { mixed: "Mixed waste", wet: "Wet waste", dry: "Dry waste", construction: "Construction debris" } as Record<string, string>,
@@ -25,7 +25,7 @@ export const citizenCopy = {
     etaLive: "live route estimate", etaWaiting: "—",
     signalsTitle: "Quick signal",
     trackerEyebrow: "Your requests", trackerTitle: "My reports",
-    trackerEmpty: "No reports yet. File one below and follow its journey here.",
+    trackerEmpty: "No reports yet. Use Quick signal to report a hotspot.",
     trackerReopened: "Reopened after your feedback",
     steps: ["Reported", "Prioritized", "On route", "Cleaned", "Verified"] as unknown as string[],
     stepCurrent: "current stage",
@@ -84,14 +84,14 @@ export const uiCopy = {
       ],
       chooseTitle: "Choose what you need to do", chooseSub: "Each view opens a complete, working demo for that role.",
       roles: {
-        citizen: { title: "Citizen service", copy: "Request collection, report a waste hotspot, and confirm when the street is clean.", action: "Use citizen service" },
+        citizen: { title: "Citizen services", copy: "Request collection, report a waste hotspot, and confirm when the street is clean.", action: "Use citizen service" },
         bbmp: { title: "Operations room", copy: "Review demand, understand priority scores, and publish an updated collection route.", action: "Open operations" },
         collector: { title: "Collector route", copy: "Follow assigned stops, record collection, and submit cleanup evidence.", action: "View assigned route" },
       },
       footerTag: "Real Bengaluru geography. Simulated operational data.", footerLink: "Read data & assumptions",
     },
     login: {
-      title: "Sign in", sub: "Demo sign-in — any name and a 10-digit phone number work. No real credentials are stored.",
+      title: "Sign in", sub: "Use sample details or explore the demo without entering a phone number.",
       name: "Your name", phone: "Phone number", role: "Continue as",
       roles: { citizen: "Citizen", bbmp: "BBMP staff", collector: "Collector" },
       submit: "Sign in", back: "Back to home",
@@ -99,7 +99,7 @@ export const uiCopy = {
     },
     bbmp: {
       navTitle: "BBMP Operations", navSub: "GBA 2025 · Bengaluru East · Mahadevapura 28–50",
-      tabs: { overview: "Live overview", priority: "Priority queue", routes: "Routes lab", bins: "Smart bins", placement: "Placement lab" },
+      tabs: { overview: "Live overview", priority: "Priority queue", routes: "Vehicle routes", bins: "Smart bins", placement: "Bin placement" },
       live: "Live", cursor: "Cursor", seed: "deterministic seed",
       kpis: { open: "Open reports", urgent: "urgent or critical", demand: "Citizen demand", waiting: "signals waiting", vehicles: "Vehicles on route", ofTotal: "of 1 demo vehicle", bins: "Bins at 80%+", threshold: "threshold triggered" },
       impact: { title: "Today in Mahadevapura", litres: "Litres collected today", stops: "Stops completed", resolved: "Reports resolved", confirmedWord: "confirmed", pending: "Reports pending", latency: "Avg pickup latency", minutes: "min", proofs: "Verified cleanup proofs" },
@@ -109,7 +109,7 @@ export const uiCopy = {
 
     },
     collector: {
-      shift: "Shift 06:00–14:00", next: "Next:", complete: "Route complete", allDone: "All assigned work has been collected.",
+      shift: "Collection shift", next: "Next:", complete: "Route complete", allDone: "All assigned work has been collected.",
       collected: "collected", acknowledge: "Acknowledge", acknowledged: "Acknowledged",
       route: "Route", revisionNote: "Completed and in-progress stops stay locked.",
       stop: "Stop", eta: "ETA", minutes: "min", noStop: "No remaining stop",

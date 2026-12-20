@@ -81,7 +81,7 @@ Other commands:
 ### 2. BBMP Operations — `/bbmp` (desktop control room)
 - **Live overview**: "Today in Mahadevapura" impact strip (litres collected, stops completed, reports resolved/pending, average pickup latency, verified proofs), KPI cards, fleet + demand map.
 - **Priority queue**: explainable ranking of every open report with a full ten-factor audit per report.
-- **Routes lab**: inspect the optimizer's adaptive signal weights, per-stop explanations and contributions, unassigned work with reasons; recalculate or publish a route revision.
+- **Vehicle routes**: inspect the optimizer's adaptive signal weights, per-stop explanations and contributions, unassigned work with reasons; recalculate or publish a route revision.
 - **Smart bins**: synthetic IoT telemetry table with fill/status/freshness.
 - **Placement lab**: six diversified smart-bin placement recommendations with 9-factor scorecards, confidence, and field-validation warnings.
 
@@ -125,13 +125,10 @@ Citizen signal/report ──▶ 10-factor priority score ──▶ ACO route pla
 
 ## Architecture
 
-**Client** — `src/components/demo-provider.tsx` is a React context holding the whole `DemoState`. Every action applies an **optimistic local update**, then POSTs to the API with an `idempotency-key`, then re-syncs. A 2-second poll keeps all three role tabs in sync; the poll is paused while a mutation is in flight and uses the event cursor to discard stale snapshots. Sync failures surface as a dismissible error banner — nothing fails silently.
+**Client**. The provider in `src/components/demo-provider.tsx` polls the server every second after the last response. Writes invalidate previous polls and refresh the server snapshot before enabling controls again. Map motion interpolates between confirmed positions.
 
-**Server** — 18 API routes under `app/api/**` validate a role header (`x-demo-role`: citizen/bbmp/collector), enforce idempotency keys, and mutate the shared in-memory `DemoState` in `src/server/store.ts` (kept on `globalThis` per worker isolate). Priority and routes are recomputed server-side on every mutation.
+**Server**. The store in `src/server/store.ts` owns one simulated truck per server instance. It moves on the bundled OpenStreetMap network. A replan starts from the current position, preserves the original depot and counts prior distance, time, load and completed stops. Requests during service wait for departure. Manual arrival pauses the simulation for up to two minutes. Report stops require proof even if this timer expires.
 
-**One source of truth for simulation rules** — `src/domain/simulate.ts` implements the tick rules (vehicle movement, bin fill thresholds 70%/94%, event-id generation, citizen-report scoring defaults) and is used by **both** the client provider and the server store, so optimistic updates and server state can't drift apart.
-
-**Event journal** — every state change appends a cursor-ordered `DemoEvent` to the in-memory `state.events` list (capped at 250 entries, cursors never reset). The journal powers the activity timelines and the `/api/sync` incremental feed.
 
 ```
 app/(pages + api routes)  ──▶  src/server/store.ts  ──▶  in-memory DemoState (per isolate)
@@ -158,7 +155,7 @@ vmh/
 │   └── api/                      # 18 endpoints (see API reference)
 ├── src/
 │   ├── components/
-│   │   ├── demo-provider.tsx     # Client state, optimistic sync, error surfacing
+│   │   ├── demo-provider.tsx     # Client state, server sync, error surfacing
 │   │   ├── bengaluru-map.tsx     # Leaflet map + loading/error/keyboard fallback
 │   │   ├── app-header.tsx        # Shared header (locale, tick, reset)
 │   │   └── priority-audit.tsx    # Ten-factor audit renderer
@@ -228,7 +225,7 @@ curl -X POST -H "x-demo-role: bbmp" -H "idempotency-key: demo-key-12345" \
 Additive, factorized, versioned score per report across **ten visible factors**: garbage amount, affected area, people affected, hygiene risk, obstruction (traffic-lane blockage escalated), report age, population density, building density, nearby-bin fill, and active 24 h citizen demand — plus corroborating reports and safety escalations. Every factor carries raw value, normalized value, weight, contribution, and a plain-language explanation; coverage gaps and manual-review reasons are surfaced, never hidden.
 
 ### Route optimization (`src/domain/optimizer.ts`)
-`multi-signal-aco-inspired-v1`: **five specialist colonies** (smart-bin fill, citizen demand, report severity, urban density, travel efficiency) each run 18 iterations × 8 ants over a seeded RNG (deterministic per seed). Adaptive weights respond to current urgency and are rate-limited against the previous plan. Constraints: vehicle capacity, 45 km route distance, 8 stops, 480-minute shift; collected/arrived stops stay locked. Distances are labelled Haversine × 1.25 at 20 km/h. Every stop gets per-signal contributions and a human-readable explanation; infeasible work lands in an *unassigned* list with reasons.
+`multi-signal-aco-inspired-v1` uses up to 24 rounds of 10 ants and local search. It scores bin pressure, citizen demand, report severity, density and travel efficiency. Directed A* distances on the local road snapshot drive the sequence, including the depot return. The simulated speed is 25 km/h. Arrival estimates include service at earlier stops. The 45 km, 8 stop, 480 minute and capacity limits apply to overflow jobs too. Blocked jobs stay off the route until the next shift. Coordinates outside the snapshot stay unassigned. Street nodes have short connectors to the supplied coordinates. This pilot does not provide turn-by-turn navigation.
 
 ### Bin placement (`src/domain/placement.ts`)
 Nine-factor scoring (population, building density, coverage gap, citizen demand, report hotspot, POI activity, road access, pedestrian access, public-land availability) with 300 m diversity suppression, confidence scoring, and mandatory field-validation warnings when land ownership is unknown. An intentionally unsafe candidate (highway median) demonstrates the exclusion path.
@@ -251,13 +248,7 @@ Single source of truth for tick rules, bin thresholds (filling ≥ 70%, full ≥
 
 ## Design System
 
-"Namma Civic Atlas" — a calm, high-contrast public-service UI (spec in `DESIGN.md`, tokens in `app/globals.css:1`):
-
-- **Palette**: warm paper `#f4f2e9`, near-white surfaces, Bengaluru green (`--green #176b48` / `--green-dark #0e5035` / `--green-deep #083e29`) for primary actions; amber reserved for attention/waste-outside; red for reports/blocked/full/offline; focus blue `#146bd1` for the universal keyboard ring. All colors are CSS custom properties — no ad-hoc hex values.
-- **Typography**: Noto Sans (display + body) with tight-tracked headlines; Noto Sans Kannada mandatory for Kannada copy.
-- **Layout**: thin 1px rules, restrained depth, 14 px panel radius, 44 px minimum control height, tabular numerals for metrics.
-- **Responsive**: breakpoints at 1050/1000/760/720 px; grids collapse to single columns; ops tabs scroll horizontally on mobile.
-- **Motion**: subtle 160–170 ms transitions; fully disabled under `prefers-reduced-motion`.
+[View the home and routing screenshots and design notes](DESIGN.md). English and Kannada fonts ship locally. The interactive map uses CARTO Voyager by default and falls back to a local OpenStreetMap road overlay. Open **BBMP operations → Vehicle routes** to follow the truck, inspect the stop list, replay, recalculate and publish.
 
 ---
 
@@ -266,10 +257,10 @@ Single source of truth for tick rules, bin thresholds (filling ≥ 70%, full ≥
 Targeting WCAG 2.2 AA:
 
 - 3 px visible `:focus-visible` ring everywhere, including the file-upload control (`focus-within`).
-- Full keyboard support: roving-tabindex tab list with arrow-key navigation (BBMP tabs), skip-to-content link on landing, accessible map alternative — every map ships a keyboard/screen-reader location list with legend parity, plus loading, tile-error, and retry states.
+- Full keyboard support: roving-tabindex tab list with arrow-key navigation (BBMP tabs), skip-to-content link on landing, accessible map alternative — every map ships a keyboard/screen-reader location list with legend parity, and an offline street overlay.
 - Semantic status: `role="alert"` for errors, `aria-live="polite"` scoped to the action message (not the chatty cursor), `aria-pressed`, `aria-busy`, `aria-selected`, sr-only headings.
 - Empty and degraded states are honest: "no vehicles online", "no bin telemetry", sync-failure banner with dismiss — nothing hides offline/stale conditions.
-- **Bilingual**: the entire citizen flow — hero, quick signals, form labels *and options*, severity levels, validation messages, empty states, and dates — is available in English and Kannada, persisted across reloads.
+- **Bilingual**: the language switch persists across reloads. Core citizen forms and navigation support Kannada. Some operational labels and map details remain in English.
 
 ---
 
@@ -283,9 +274,15 @@ npm test   # vitest
 - `src/domain/optimizer.test.ts` — deterministic replay for seed 4242, no duplicate work, five explained signals per stop, citizen signals become routable work.
 - `src/domain/simulate.test.ts` — bin thresholds, post-increment status correctness, unique event ids with monotonic cursors, shared report defaults, traffic-lane escalation.
 - `src/domain/placement.test.ts` — 9-factor scoring, diversity suppression, unsafe exclusion.
-- Playwright e2e config is included (`@playwright/test`); test ids like `data-testid="report-form"` are embedded throughout for scripting.
+- `src/server/store.routing.test.ts` covers the street geometry, service lifecycle, replanning, capacity and depot return.
+- `e2e/routes.spec.ts` exercises all three roles against a local production build with remote tiles blocked. It resets the local demo.
 
-All 43 unit tests pass; `tsc --noEmit`, eslint, and the production build are clean.
+```bash
+npx playwright install chromium
+npm run build
+npm run test:e2e
+```
+
 
 ---
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Image from "next/image";
 import { CheckCircle2 } from "lucide-react";
 
 // ─── Loading skeleton ────────────────────────────────────────────────────────
@@ -29,8 +30,8 @@ export function EvidencePair({proof,eyebrow,beforeLabel,afterLabel,note}:{proof?
   return <figure className="evidence-pair">
     <figcaption className="eyebrow">{eyebrow}</figcaption>
     <div className="evidence-grid">
-      {proof.beforeAssetId&&<figure><img src={`/api/uploads/${encodeURIComponent(proof.beforeAssetId)}`} alt={`${beforeLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{beforeLabel}</figcaption></figure>}
-      {proof.afterAssetId&&<figure><img src={`/api/uploads/${encodeURIComponent(proof.afterAssetId)}`} alt={`${afterLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{afterLabel}</figcaption></figure>}
+      {proof.beforeAssetId&&<figure><Image unoptimized width={640} height={420} style={{height:"auto"}} src={`/api/uploads/${encodeURIComponent(proof.beforeAssetId)}`} alt={`${beforeLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{beforeLabel}</figcaption></figure>}
+      {proof.afterAssetId&&<figure><Image unoptimized width={640} height={420} style={{height:"auto"}} src={`/api/uploads/${encodeURIComponent(proof.afterAssetId)}`} alt={`${afterLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{afterLabel}</figcaption></figure>}
     </div>
     <small>{note}</small>
   </figure>;

@@ -109,11 +109,11 @@ export function pathLengthKm(path: GeoPoint[]): number {
 
 // Position at a given travelled distance (km) along the path, plus the bearing
 // of the segment being travelled — used by the map to move and rotate trucks.
-export function pointAtDistance(path: GeoPoint[], distanceKm: number): { location: GeoPoint; bearing: number } | null {
+export function pointAtDistance(path: GeoPoint[], distanceKm: number, roadFactor = 1): { location: GeoPoint; bearing: number } | null {
   if (path.length < 2) return null;
   let remaining = Math.max(0, distanceKm);
   for (let i = 1; i < path.length; i++) {
-    const segKm = haversineKm(path[i - 1], path[i]);
+    const segKm = haversineKm(path[i - 1], path[i]) / roadFactor;
     if (remaining <= segKm) {
       const t = segKm === 0 ? 0 : remaining / segKm;
       const from = path[i - 1];

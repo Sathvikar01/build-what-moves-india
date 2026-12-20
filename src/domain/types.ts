@@ -37,7 +37,7 @@ export interface RouteStop {
   sequence: number; etaMinutes: number; serviceMinutes: number; volumeLitres: number;
   status: "pending" | "en_route" | "arrived" | "collected" | "blocked" | "skipped";
   priorityScore: number; contributions: RouteContribution[]; explanation: string; distanceKm: number; locked: boolean;
-  distanceSource: "haversine_road_estimate" | "precomputed_osrm"; reasonCodes: string[];
+  distanceSource: "haversine_road_estimate" | "precomputed_osrm" | "osm_overpass"; reasonCodes: string[];
   capacityImpact: { volumeLitres: number; projectedLoadLitres: number; utilizationPercent: number };
   priorityFactors: { key: string; contribution: number; explanation: string }[];
 }
@@ -47,7 +47,7 @@ export interface RoutePlan {
   id: string; version: number; status: "proposed" | "published" | "active" | "completed";
   algorithm: "multi-signal-aco-inspired-v1"; seed: number; trigger: string; generatedAt: string;
   weights: AdaptiveWeights; routes: VehicleRoute[]; unassigned: { id: string; reason: string }[];
-  totalDistanceKm: number; totalMinutes: number; fallbackUsed: boolean; distanceMode: "haversine_road_estimate" | "precomputed_osrm";
+  totalDistanceKm: number; totalMinutes: number; fallbackUsed: boolean; distanceMode: "haversine_road_estimate" | "precomputed_osrm" | "osm_overpass";
   // A* street-grid geometry for the ACO-chosen stop sequences: the blue line
   // the maps animate trucks along. Each path is a full trip — it starts at the
   // vehicle's current location, threads the ACO-ordered stops, and returns to
@@ -88,6 +88,12 @@ export interface UserLocation {
 
 export interface DayCycle {
   day: number;
+  depot?: GeoPoint;
+  blockedWorkIds?: string[];
+  manualService?: boolean;
+  pendingReplan?: string;
+  completedStops?: number;
+  distanceBeforePlanKm?: number;
   phase: "en_route" | "servicing" | "at_depot";
   progressKm: number;             // live progress along the day's road trip
   nextStopIndex: number;          // which stop (in trip order) is next
