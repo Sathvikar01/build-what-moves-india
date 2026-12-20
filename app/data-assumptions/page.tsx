@@ -1,3 +1,4 @@
+import { allowBrowserTest } from "../../src/client/browser-session";
 import Link from "next/link";
 export default function Service() {
   return (
@@ -19,6 +20,16 @@ export default function Service() {
         present” or “Partly cleaned” to reopen a report. Pickup estimates use the last recorded position,
         planned service times and a travel speed of 25 km/h. Traffic and road closures can change them.
       </p>
+      {allowBrowserTest && (
+        <>
+          <h2>Browser testing</h2>
+          <p>
+            Test roles share requests, photos and GPS records in this browser. Anyone using this browser
+            profile can view them. Use test data only. Sign out and choose Clear test data to remove local
+            records.
+          </p>
+        </>
+      )}
       <h2>Photos and location</h2>
       <p>
         We store your username, a password hash, requests, coordinates, photos and action history. Uploads are

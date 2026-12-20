@@ -1,8 +1,9 @@
 import { type PoolClient } from "pg";
 import { z } from "zod";
+import { collect, manage } from "../domain/dispatch";
 import { account } from "./session";
 import { endpoint, limit, Problem, sameOrigin, send, transaction } from "./db";
-import { snapshot, manage, saveDispatch, submitJob, collect, review } from "./store";
+import { snapshot, dispatchStore, saveDispatch, submitJob, review } from "./store";
 import type { Role, Account } from "../domain/operations";
 
 export async function mutate(
@@ -48,9 +49,10 @@ export function write(request: Request, path: string) {
     /^collector\/(location|finish|acknowledge|stops\/stop-(sig|rep|bin)-[0-9a-f-]+\/(action|proof))$/.test(
       path,
     );
-  const staff = /^(dispatch\/(assign|bin|transfer)|routing\/(optimize|publish)|reports\/rep-[0-9a-f-]+\/review)$/.test(
-    path,
-  );
+  const staff =
+    /^(dispatch\/(assign|bin|transfer)|routing\/(optimize|publish)|reports\/rep-[0-9a-f-]+\/review)$/.test(
+      path,
+    );
   if (!resident && !collector && !staff)
     return endpoint(async () => {
       throw new Problem(400, "Invalid operation.");
@@ -82,8 +84,8 @@ export function write(request: Request, path: string) {
       }
       const state = await snapshot(db, user, true);
       const message = collector
-        ? await collect(db, user, state, path, input)
-        : await manage(db, state, path, input);
+        ? await collect(dispatchStore(db), user, state, path, input)
+        : await manage(dispatchStore(db), state, path, input);
       await saveDispatch(db, state, message);
       return { message, job: collector && id === "stops" ? action.replace(/^stop-/, "") : undefined };
     }),

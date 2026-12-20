@@ -1,6 +1,8 @@
 "use client";
+import { isBrowserUser, switchProfile, type profiles } from "../client/browser-session";
+import { BrandMark } from "./brand";
 import Link from "next/link";
-import { Recycle, Languages, LogOut } from "lucide-react";
+import { Languages, LogOut } from "lucide-react";
 import { useOperations } from "./operations-provider";
 import { useAuth } from "./auth";
 import { uiCopy } from "../data/copy";
@@ -11,6 +13,10 @@ export function AppHeader({ role }: { role: Role }) {
     user = useAuth();
   async function logout() {
     try {
+      if (isBrowserUser(user)) {
+        switchProfile(null);
+        return;
+      }
       if ((await fetch("/api/auth/logout", { method: "POST" })).ok) {
         location.replace("/login");
         return;
@@ -21,9 +27,7 @@ export function AppHeader({ role }: { role: Role }) {
   return (
     <header className="app-header" lang={locale}>
       <Link href="/" className="app-brand">
-        <span className="brand-mark">
-          <Recycle />
-        </span>
+        <BrandMark />
         <span>
           <strong>Bengaluru Smart Waste</strong>
           <small>{copy.header[role]}</small>
@@ -31,11 +35,26 @@ export function AppHeader({ role }: { role: Role }) {
       </Link>
       <span className="app-status">{user?.name}</span>
       <div className="app-actions">
+        {isBrowserUser(user) && (
+          <label className="test-switch">
+            {locale === "kn" ? "ಪರೀಕ್ಷೆ" : "Browser test"}
+            <select
+              aria-label="Switch test role"
+              value={user?.name === "relief" ? "relief" : role}
+              onChange={(e) => switchProfile(e.target.value as keyof typeof profiles)}
+            >
+              <option value="citizen">Resident</option>
+              <option value="bbmp">BBMP</option>
+              <option value="collector">Collector</option>
+              <option value="relief">Relief</option>
+            </select>
+          </label>
+        )}
         <button className="quiet-button" onClick={() => setLocale(locale === "kn" ? "en" : "kn")}>
           <Languages size={18} />
           {locale === "kn" ? "English" : "ಕನ್ನಡ"}
         </button>
-        <button aria-label={copy.signOut} className="quiet-button" onClick={logout}>
+        <button aria-label={copy.signOut} className="quiet-button sign-out" onClick={logout}>
           <LogOut size={17} />
           <span>{copy.signOut}</span>
         </button>
@@ -51,9 +70,7 @@ export function Footer() {
       <div className="wrap">
         <div className="foot-row">
           <Link href="/" className="app-brand">
-            <span className="brand-mark">
-              <Recycle />
-            </span>
+            <BrandMark />
             <span>
               Bengaluru Smart Waste<small>ಮಹದೇವಪುರ · Bengaluru</small>
             </span>

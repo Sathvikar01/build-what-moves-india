@@ -14,7 +14,13 @@ export const metadata: Metadata = {
   ),
   title: "Bengaluru Smart Waste | Mahadevapura",
   description: "Explainable citizen-to-cleanup waste operations for Bengaluru.",
-  icons: { icon: "/favicon.svg" },
+  icons: {
+    icon: [
+      { url: "/brand.png", sizes: "180x180", type: "image/png" },
+      { url: "/favicon.svg?v=2", sizes: "any", type: "image/svg+xml" },
+    ],
+    apple: "/brand.png",
+  },
   openGraph: {
     title: "Bengaluru Smart Waste",
     description: "From citizen signal to verified cleanup.",

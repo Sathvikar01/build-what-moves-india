@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { emptyOperations, type Operations } from "../domain/operations";
 import type { GeoPoint } from "../domain/types";
+import { isBrowserUser } from "../client/browser-session";
 import { useAuth } from "./auth";
 
 function useData() {
@@ -17,6 +18,15 @@ function useData() {
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     try {
+      if (user && isBrowserUser(user)) {
+        const { browserSnapshot } = await import("../client/browser-data");
+        const next = await browserSnapshot(user);
+        if (id === sequence.current) {
+          set(next);
+          setSyncError("");
+        }
+        return;
+      }
       const r = await fetch("/api/state", { cache: "no-store", signal: AbortSignal.timeout(20000) });
       if (r.status === 401) {
         location.replace("/login");
@@ -32,17 +42,22 @@ function useData() {
       if (id === sequence.current)
         setSyncError("Unable to refresh. Displayed information may be out of date. Retrying…");
     }
-  }, []);
+  }, [user]);
   useEffect(() => {
     try {
       if (localStorage.getItem("vmh-language") === "kn") queueMicrotask(() => language("kn"));
     } catch {}
     if (!user) return;
     const initial = setTimeout(refresh, 0);
+    const onFocus = () => {
+      if (!posting.current && isBrowserUser(user)) void refresh();
+    };
+    window.addEventListener("focus", onFocus);
     const timer = setInterval(() => {
       if (!posting.current && !document.hidden) void refresh();
     }, 15000);
     return () => {
+      window.removeEventListener("focus", onFocus);
       clearInterval(timer);
       clearTimeout(initial);
     };
@@ -53,6 +68,13 @@ function useData() {
     setBusy(true);
     setError("");
     try {
+      if (user && isBrowserUser(user)) {
+        const { browserWrite } = await import("../client/browser-workspace");
+        const error = await browserWrite(user, path, input);
+        if (error) setError(error);
+        await refresh();
+        return !error;
+      }
       const r = await fetch("/api/" + path, {
         method: "POST",
         headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },

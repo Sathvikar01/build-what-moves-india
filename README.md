@@ -2,7 +2,15 @@
 
 Mahadevapura collection requests, field dispatch and cleanup confirmation. The Next.js app starts empty. The public map shows the street network. Accounts, jobs, photos, sessions, write receipts and the current dispatch are stored in PostgreSQL.
 
-## Run locally
+## Try it in one browser
+
+Run `npm ci` and `npm run dev`, or open a Vercel preview. Go to `/login` and pick Resident, BBMP operations or Collector. Use the role selector in the header to switch between them. For a pickup, tap the map as a resident. Under BBMP → Vehicle routes, pick a collector, enter a vehicle registration and capacity, choose depot coordinates, then calculate and publish. Switch to the assigned collector. Field actions still check GPS. The relief collector is available for testing transfers.
+
+The selected role belongs to the tab. Requests, photos, GPS fixes and routes persist in IndexedDB for this browser and origin. Anyone with access to that browser profile can see test records. Use test photos and locations. Sign out and select **Clear test data** to erase them. The role picker issues no server session. **Use account sign-in** opens the PostgreSQL flow.
+
+Vercel production and normal production builds disable browser testing. To run the preview test locally without a database, use `VMH_BROWSER_TEST=1 npm run build` followed by `VMH_BROWSER_TEST=1 npx playwright test e2e/browser.spec.ts`. Rebuild normally before running the database suite.
+
+## Run locally with PostgreSQL
 
 Use Node.js 22.13 or newer and PostgreSQL 16 or newer. Create a dedicated database and export its connection string in the shell. The database CLI reads the environment directly.
 
@@ -14,7 +22,7 @@ npm run db -- migrate
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000) and create an account. Every new account is a resident. There are no default passwords. Missing database configuration leaves the public pages accessible and returns HTTP 503 from the readiness check.
+Open [localhost:3000](http://localhost:3000) and choose **Use account sign-in** to create an account. Every new account is a resident. There are no default passwords. Missing database configuration leaves the public pages accessible and returns HTTP 503 from the readiness check.
 
 ## Configure deployment
 

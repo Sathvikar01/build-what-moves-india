@@ -1,20 +1,25 @@
 "use client";
+import { BrowserAccess } from "../../src/components/browser-access";
+import { allowBrowserTest } from "../../src/client/browser-session";
+import { BrandMark } from "../../src/components/brand";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, Recycle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useAuth } from "../../src/components/auth";
 import { useOperations } from "../../src/components/operations-provider";
 export default function Login() {
+  const [browser, setBrowser] = useState(allowBrowserTest);
   const [register, toggle] = useState(false),
     [error, show] = useState(""),
     [busy, wait] = useState(false);
   const user = useAuth();
   const [available, setAvailable] = useState<boolean>();
   useEffect(() => {
+    if (browser) return;
     fetch("/api/health", { cache: "no-store" })
       .then((r) => setAvailable(r.ok))
       .catch(() => setAvailable(false));
-  }, []);
+  }, [browser]);
   const kn = useOperations().locale === "kn";
   const login = kn ? "ಸೈನ್ ಇನ್" : "Sign in",
     signup = kn ? "ಖಾತೆ ತೆರೆಯಿರಿ" : "Create resident account";
@@ -46,77 +51,86 @@ export default function Login() {
     <main className="login-shell">
       <div className="login-card">
         <Link href="/" className="app-brand">
-          <span className="brand-mark">
-            <Recycle />
-          </span>
-          Bengaluru Smart Waste
+          <BrandMark />
+          <strong>Bengaluru Smart Waste</strong>
         </Link>
-        <h1>{register ? signup : login}</h1>
-        <p>
-          {register
-            ? "Request pickups and track your reports in Mahadevapura."
-            : "Residents, collectors and operations staff can sign in here."}
-        </p>
-        {available === false ? (
-          <div className="field-panel">
-            <p role="alert" className="danger-text">
-              Account services are unavailable. Please try again later.
-            </p>
-            <button className="secondary-button" onClick={() => location.reload()}>
-              Retry
-            </button>
-          </div>
+        {browser ? (
+          <BrowserAccess kn={kn} onAccount={() => setBrowser(false)} />
         ) : (
-          <form onSubmit={submit}>
-            <label>
-              {kn ? "ಬಳಕೆದಾರರ ಹೆಸರು" : "Username"}
-              <input
-                name="username"
-                autoComplete="username"
-                required
-                minLength={3}
-                maxLength={40}
-                pattern="[A-Za-z0-9._\-]{3,40}"
-                title="3 to 40 letters, numbers, dots, hyphens or underscores"
-              />
-            </label>
-            <label>
-              {kn ? "ಗುಪ್ತಪದ" : "Password"}
-              <input
-                name="password"
-                autoComplete={register ? "new-password" : "current-password"}
-                required
-                minLength={12}
-                maxLength={128}
-                type="password"
-              />
-            </label>
-            {register && (
-              <small>
-                Use at least 12 characters. <Link href="/data-assumptions">Service & privacy</Link>
-              </small>
+          <>
+            <h1>{register ? signup : login}</h1>
+            <p>
+              {register
+                ? "Request pickups and track your reports in Mahadevapura."
+                : "Residents, collectors and operations staff can sign in here."}
+            </p>
+            {available === false ? (
+              <div className="field-panel">
+                <p role="alert" className="danger-text">
+                  Account services are unavailable. Please try again later.
+                </p>
+                <button className="secondary-button" onClick={() => location.reload()}>
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={submit}>
+                <label>
+                  {kn ? "ಬಳಕೆದಾರರ ಹೆಸರು" : "Username"}
+                  <input
+                    name="username"
+                    autoComplete="username"
+                    required
+                    minLength={3}
+                    maxLength={40}
+                    pattern="[A-Za-z0-9._\-]{3,40}"
+                    title="3 to 40 letters, numbers, dots, hyphens or underscores"
+                  />
+                </label>
+                <label>
+                  {kn ? "ಗುಪ್ತಪದ" : "Password"}
+                  <input
+                    name="password"
+                    autoComplete={register ? "new-password" : "current-password"}
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    type="password"
+                  />
+                </label>
+                {register && (
+                  <small>
+                    Use at least 12 characters. <Link href="/data-assumptions">Service & privacy</Link>
+                  </small>
+                )}
+                {error && (
+                  <p className="danger-text" role="alert">
+                    {error}
+                  </p>
+                )}
+                <button className="primary-button" disabled={busy}>
+                  {busy ? "…" : register ? signup : login}
+                  <ArrowRight size={18} />
+                </button>
+                <button
+                  className="quiet-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    toggle(!register);
+                    show("");
+                  }}
+                >
+                  {register ? login : signup}
+                </button>
+              </form>
             )}
-            {error && (
-              <p className="danger-text" role="alert">
-                {error}
-              </p>
+            {allowBrowserTest && (
+              <button className="quiet-button" onClick={() => setBrowser(true)}>
+                Back to browser testing
+              </button>
             )}
-            <button className="primary-button" disabled={busy}>
-              {busy ? "…" : register ? signup : login}
-              <ArrowRight size={18} />
-            </button>
-            <button
-              className="quiet-button"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                toggle(!register);
-                show("");
-              }}
-            >
-              {register ? login : signup}
-            </button>
-          </form>
+          </>
         )}
       </div>
     </main>

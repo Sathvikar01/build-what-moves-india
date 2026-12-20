@@ -1,4 +1,5 @@
 "use client";
+import { BrandMark } from "../src/components/brand";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -10,7 +11,6 @@ import {
   Truck,
   UserRound,
   UsersRound,
-  Recycle,
 } from "lucide-react";
 import { ServiceMap } from "../src/components/service-map";
 import { uiCopy } from "../src/data/copy";
@@ -29,9 +29,7 @@ export default function Home() {
       </a>
       <header className="site-header wrap">
         <Link className="app-brand" href="/">
-          <span className="brand-mark">
-            <Recycle />
-          </span>
+          <BrandMark />
           <strong>
             Bengaluru <span>Smart Waste</span>
           </strong>

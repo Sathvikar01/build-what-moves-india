@@ -1,6 +1,8 @@
 "use client";
 
-import Image from "next/image";
+import { SERVICE_AREAS } from "../../src/data/locations";
+import { Photo } from "../../src/components/photo";
+import { isBrowserUser } from "../../src/client/browser-session";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -18,7 +20,7 @@ import { AtlasShell } from "../../src/components/atlas-shell";
 import { BengaluruMap, type MapMarker } from "../../src/components/bengaluru-map";
 import { PriorityAudit } from "../../src/components/priority-audit";
 import { useOperations } from "../../src/components/operations-provider";
-import { useRequireUser } from "../../src/components/auth";
+import { useRequireUser, useAuth } from "../../src/components/auth";
 import { uiCopy } from "../../src/data/copy";
 import { formatKm, tripStatusFor } from "../../src/components/trip-status";
 import { EmptyState, SkeletonBlock } from "../../src/components/ui-bits";
@@ -681,6 +683,7 @@ function Transfer() {
 }
 function Setup({ bin = false }: { bin?: boolean }) {
   const { busy, push } = useOperations();
+  const testing = isBrowserUser(useAuth());
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -699,7 +702,9 @@ function Setup({ bin = false }: { bin?: boolean }) {
       <p>
         {bin
           ? "Use the same label to update a bin."
-          : "Enter the depot coordinates and a verified collector’s username. Changing the assignment clears any draft route."}
+          : testing
+            ? "Choose a collector and enter the depot coordinates in Mahadevapura."
+            : "Enter the depot coordinates and a verified collector’s username. Changing the assignment clears any draft route."}
       </p>
       <div className="field-grid">
         <label>
@@ -714,13 +719,42 @@ function Setup({ bin = false }: { bin?: boolean }) {
         ) : (
           <label>
             Collector username
-            <input name="collector" required />
+            {testing ? (
+              <select name="collector" required>
+                <option value="collector">collector</option>
+                <option value="relief">relief</option>
+              </select>
+            ) : (
+              <input name="collector" required />
+            )}
           </label>
         )}
         <label>
           Capacity (L)
           <input name="capacity" type="number" required min={bin ? 1 : 50} max="50000" />
         </label>
+        {testing && (
+          <label>
+            Use locality coordinates
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                const place = SERVICE_AREAS.find((p) => p.label === e.target.value);
+                const form = e.target.form;
+                if (!place || !form) return;
+                for (const key of ["lat", "lng"] as const) {
+                  const input = form.elements.namedItem(key);
+                  if (input instanceof HTMLInputElement) input.value = String(place.location[key]);
+                }
+              }}
+            >
+              <option value="">Choose a locality</option>
+              {SERVICE_AREAS.map((p) => (
+                <option key={p.label}>{p.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Latitude
           <input name="lat" type="number" step="any" required />
@@ -745,12 +779,11 @@ function Review({ item }: { item: ReturnType<typeof useOperations>["state"]["rep
         {item.category} · {item.locality} · {item.status}
       </p>
       {item.photoUrl && (
-        <Image
-          unoptimized
+        <Photo
           width={450}
           height={250}
           style={{ width: "100%", objectFit: "contain" }}
-          src={"/api/uploads/" + item.photoUrl}
+          asset={item.photoUrl}
           alt="Resident submission"
         />
       )}

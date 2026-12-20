@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // A preview role never grants an API session. Keep hosted production on account sign-in.
+  env: {
+    VMH_BROWSER_TEST:
+      process.env.VERCEL_ENV === "preview" ||
+      (!process.env.VERCEL_ENV &&
+        (process.env.VMH_BROWSER_TEST === "1" || process.env.NODE_ENV === "development"))
+        ? "1"
+        : "0",
+  },
   // Pin the Turbopack workspace root so the lockfile/git-root inference
   // warning never fails a clean CI/Vercel checkout.
   turbopack: { root: process.cwd() },

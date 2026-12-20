@@ -2,14 +2,8 @@ import { Pool, type PoolClient } from "pg";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-export class Problem extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+import { Problem } from "../domain/problem";
+export { Problem };
 let pool: Pool | undefined;
 export function database() {
   if (!process.env.DATABASE_URL)

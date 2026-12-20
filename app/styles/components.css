@@ -21,17 +21,9 @@ footer,
   font-size: 15px;
 }
 .brand-mark {
-  border-radius: 14px;
-  background: var(--green);
-  color: white;
-  justify-content: center;
   width: 43px;
   height: 43px;
   flex-shrink: 0;
-}
-.brand-mark svg {
-  width: 28px;
-  height: 28px;
 }
 .app-brand strong {
   display: block;
@@ -1243,11 +1235,6 @@ footer {
   .brand-mark {
     width: 37px;
     height: 37px;
-    border-radius: 11px;
-  }
-  .brand-mark svg {
-    width: 24px;
-    height: 24px;
   }
   .app-brand {
     gap: 8px;
@@ -1556,8 +1543,8 @@ footer {
   color: white;
 }
 .foot-row .brand-mark {
-  background: #baf5c9;
-  color: #083d30;
+  border-radius: 26%;
+  box-shadow: 0 0 0 1px #ffffff42;
 }
 .foot-row small {
   display: block;
@@ -1814,5 +1801,99 @@ footer {
   }
   .map-locality select {
     font-size: 16px;
+  }
+}
+
+.browser-roles {
+  display: grid;
+  gap: 10px;
+  margin: 24px 0;
+}
+.browser-roles button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 16px;
+  color: var(--green);
+  background: #fff;
+}
+.browser-roles button:hover,
+.browser-roles button:focus-visible {
+  background: #f0faf3;
+  border-color: var(--green);
+}
+.browser-roles span {
+  flex: 1;
+  min-width: 0;
+}
+.browser-roles strong,
+.browser-roles small {
+  display: block;
+  color: var(--forest);
+}
+.browser-roles small {
+  font-size: 13px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.test-links {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.test-links button {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--green);
+  min-height: 38px;
+}
+.test-links button:last-child {
+  color: #86422e;
+}
+.test-switch {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--green);
+  background: #edf7ee;
+  padding: 4px 5px 4px 10px;
+  border-radius: 10px;
+}
+.field-panel select,
+.test-switch select {
+  border-radius: 8px;
+  background: #fff;
+  color: var(--forest);
+  border: 1px solid var(--line);
+  font-size: 16px;
+  min-width: 0;
+  padding: 10px;
+}
+.test-switch select {
+  padding: 5px 4px;
+}
+.app-actions .sign-out svg {
+  display: block;
+}
+@media (max-width: 420px) {
+  .test-switch {
+    font-size: 11px;
+    gap: 4px;
+    padding-left: 6px;
+  }
+  .browser-roles button {
+    padding: 13px;
+    gap: 10px;
+  }
+  .browser-roles small {
+    font-size: 12px;
   }
 }

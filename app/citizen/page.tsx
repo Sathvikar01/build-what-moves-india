@@ -7,7 +7,7 @@ import { BengaluruMap, type MapMarker } from "../../src/components/bengaluru-map
 import { useOperations } from "../../src/components/operations-provider";
 import { useRequireUser } from "../../src/components/auth";
 import { citizenCopy } from "../../src/data/copy";
-import { sanitizeEvidence } from "../../src/client/image";
+import { sanitizeEvidence, storePhoto } from "../../src/client/image";
 import { EvidencePair, ReportTracker, SkeletonBlock } from "../../src/components/ui-bits";
 
 type Notice = { kind: "success" | "error"; message: string };
@@ -24,7 +24,7 @@ const STEP_INDEX: Record<string, number> = {
 };
 
 export default function CitizenPage() {
-  const { ready } = useRequireUser("citizen");
+  const { ready, local } = useRequireUser("citizen");
   const { state, locale, signal, report, confirmCleanup, busy } = useOperations();
   const copy = citizenCopy[locale];
   const [step, setStep] = useState<Step>("signal");
@@ -128,22 +128,7 @@ export default function CitizenPage() {
     setSubmitting(true);
     try {
       const form = new FormData(e.currentTarget);
-      const upload = new FormData();
-      upload.set("photo", photo);
-      const response = await fetch("/api/uploads", {
-        method: "POST",
-        headers: { "idempotency-key": `citizen-upload-${crypto.randomUUID()}` },
-        body: upload,
-      });
-      if (!response.ok) {
-        showNotice({ kind: "error", message: copy.errors.photoStore });
-        return;
-      }
-      const body = (await response.json()) as { data?: { assetId?: string } };
-      if (!body.data?.assetId) {
-        showNotice({ kind: "error", message: copy.errors.photoReceipt });
-        return;
-      }
+      const photoAssetId = await storePhoto(photo, local);
       if (
         !(await report({
           title: String(form.get("title")),
@@ -151,7 +136,7 @@ export default function CitizenPage() {
           hygiene: String(form.get("hygiene")) as "low" | "moderate" | "high" | "severe",
           obstruction: String(form.get("obstruction")) as "none" | "partial" | "significant" | "traffic_lane",
           location: coords,
-          photoAssetId: body.data.assetId,
+          photoAssetId,
         }))
       )
         return;

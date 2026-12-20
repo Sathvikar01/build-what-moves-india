@@ -15,13 +15,13 @@ import { AtlasShell } from "../../src/components/atlas-shell";
 import { BengaluruMap, type MapMarker } from "../../src/components/bengaluru-map";
 import { useOperations } from "../../src/components/operations-provider";
 import { useRequireUser } from "../../src/components/auth";
-import { sanitizeEvidence } from "../../src/client/image";
+import { sanitizeEvidence, storePhoto } from "../../src/client/image";
 import { uiCopy } from "../../src/data/copy";
 import { tripStatusFor } from "../../src/components/trip-status";
 import { SkeletonBlock, Toast, type ToastNotice } from "../../src/components/ui-bits";
 
 export default function CollectorPage() {
-  const { ready } = useRequireUser("collector");
+  const { ready, local } = useRequireUser("collector");
   const { state, locale, stopAction, acceptProof, push, busy } = useOperations();
   const copy = uiCopy[locale].collector;
   const proof = state.proofs.find((p) => p.status === "pending_sync");
@@ -116,26 +116,13 @@ export default function CollectorPage() {
     });
     if (navigator.vibrate) navigator.vibrate(30);
   }
-  async function uploadEvidence(file: File) {
-    const form = new FormData();
-    form.set("photo", file);
-    const response = await fetch("/api/uploads", {
-      method: "POST",
-      headers: { "idempotency-key": `collector-upload-${crypto.randomUUID()}` },
-      body: form,
-    });
-    if (!response.ok) throw new Error("Evidence upload failed");
-    const body = (await response.json()) as { data?: { assetId?: string } };
-    if (!body.data?.assetId) throw new Error("Evidence asset was not stored");
-    return body.data.assetId;
-  }
   async function submitProof() {
     if (!before || !after || !gps || !checked || !proof || !report) return;
     setProofStatus("uploading");
     try {
       const [beforeAssetId, afterAssetId] = await Promise.all([
-        uploadEvidence(before),
-        uploadEvidence(after),
+        storePhoto(before, local),
+        storePhoto(after, local),
       ]);
       const accepted = await acceptProof({
         stopId: proof.stopId,

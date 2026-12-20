@@ -18,3 +18,21 @@ export async function sanitizeEvidence(file: File, maxBytes = 4000000) {
   if (blob.size > maxBytes) throw new Error("Prepared image is still over 4 MB; choose a smaller photo.");
   return new File([blob], "evidence.webp", { type: blob.type, lastModified: Date.now() });
 }
+
+export async function storePhoto(file: File, local: boolean) {
+  if (local) {
+    const { savePhoto } = await import("./browser-data");
+    return savePhoto(file);
+  }
+  const form = new FormData();
+  form.set("photo", file);
+  const response = await fetch("/api/uploads", {
+    method: "POST",
+    headers: { "idempotency-key": crypto.randomUUID() },
+    body: form,
+  });
+  if (!response.ok) throw Error("Photo upload failed");
+  const body = await response.json();
+  if (!body.data?.assetId) throw Error("Photo receipt missing");
+  return body.data.assetId as string;
+}
