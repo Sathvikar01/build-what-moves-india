@@ -1,2 +1,13 @@
-import { getState } from "../../../../src/server/store";import { ok,requireRole } from "../../../../src/server/http";
-export async function GET(request:Request){const denied=requireRole(request,["bbmp"]);if(denied)return denied;return ok({projection:"EPSG:32643",gridMeters:120,suppressionMeters:300,recommendations:getState().recommendations,provenance:["GBA 2025 Mahadevapura wards","OpenStreetMap ODbL","Synthetic demand seed 4242"]})}
+import { endpoint, send, transaction } from "@/src/server/db";
+import { account } from "@/src/server/session";
+import { snapshot } from "@/src/server/store";
+export function GET() {
+  return endpoint(async () => {
+    const user = await account(["bbmp"]);
+    const state = await transaction(async (db) => {
+      await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+      return snapshot(db, user);
+    });
+    return send(state.recommendations);
+  });
+}

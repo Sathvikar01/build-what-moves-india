@@ -43,3 +43,7 @@ next-env.d.ts
 
 # local agent tooling
 /.zcode/
+
+# Playwright runs
+/test-results/
+/playwright-report/

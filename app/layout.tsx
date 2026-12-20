@@ -1,23 +1,58 @@
+import { Footer } from "../src/components/app-header";
 import type { Metadata } from "next";
-import { Noto_Sans, Noto_Sans_Kannada, Space_Grotesk } from "next/font/google";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/noto-sans-kannada";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
-import { DemoProvider } from "../src/components/demo-provider";
+import { OperationsProvider } from "../src/components/operations-provider";
 import { AuthProvider } from "../src/components/auth";
 
-const notoSans = Noto_Sans({ variable: "--font-noto-sans", subsets: ["latin"] });
-const notoKannada = Noto_Sans_Kannada({ variable: "--font-noto-kannada", subsets: ["kannada"] });
-const spaceGrotesk = Space_Grotesk({ variable: "--font-space-grotesk", subsets: ["latin"] });
-
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  title: "Bengaluru Smart Waste | Mahadevapura Pilot",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ||
+      (process.env.VERCEL_URL ? "https://" + process.env.VERCEL_URL : "http://localhost:3000"),
+  ),
+  title: "Bengaluru Smart Waste | Mahadevapura",
   description: "Explainable citizen-to-cleanup waste operations for Bengaluru.",
-  icons: { icon: "/favicon.svg" },
-  openGraph: { title: "Bengaluru Smart Waste", description: "From citizen signal to verified cleanup.", type: "website", images: [{ url: "/og.png", width: 1536, height: 1024, alt: "Bengaluru Smart Waste civic operations map illustration" }] },
-  twitter: { card: "summary_large_image", title: "Bengaluru Smart Waste", description: "From citizen signal to verified cleanup.", images: ["/og.png"] },
+  icons: {
+    icon: [
+      { url: "/brand.png", sizes: "180x180", type: "image/png" },
+      { url: "/favicon.svg?v=2", sizes: "any", type: "image/svg+xml" },
+    ],
+    apple: "/brand.png",
+  },
+  openGraph: {
+    title: "Bengaluru Smart Waste",
+    description: "From citizen signal to verified cleanup.",
+    type: "website",
+    images: [
+      {
+        url: "/mahadevapura.webp",
+        width: 2021,
+        height: 778,
+        alt: "Bengaluru Smart Waste collection truck illustration",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Bengaluru Smart Waste",
+    description: "From citizen signal to verified cleanup.",
+    images: ["/mahadevapura.webp"],
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body className={`${notoSans.variable} ${notoKannada.variable} ${spaceGrotesk.variable}`}><AuthProvider><DemoProvider>{children}</DemoProvider></AuthProvider></body></html>;
+  return (
+    <html lang="en">
+      <body>
+        <AuthProvider>
+          <OperationsProvider>
+            {children}
+            <Footer />
+          </OperationsProvider>
+        </AuthProvider>
+      </body>
+    </html>
+  );
 }

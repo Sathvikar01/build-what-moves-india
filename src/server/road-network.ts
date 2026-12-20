@@ -8,7 +8,7 @@ import { osmRoads, type OsmRoadSnapshotWay } from "../data/osm-roads";
 // scripts/fetch-osm-roads.mjs and baked into the bundle, so routing works
 // offline and never depends on Overpass at runtime. A* runs over these real
 // street segments, so the blue route line and truck movement follow the same
-// roads rendered on the OSM map tiles.
+// roads rendered by the map canvas.
 
 export type OverpassWay = {
   type: "way";
@@ -24,12 +24,18 @@ export type RoadNetwork = {
   edges: Map<string, { to: string; km: number }[]>;
   fetchedAt: string;
   wayCount: number;
+  serviceNodes?: Set<string>;
+  snaps?: Map<string, string>;
+  access?: Map<string, Access>;
 };
 
 // Pure great-circle km (no ×1.25 factor — real edges already are road length).
 function sphereKm(a: GeoPoint, b: GeoPoint): number {
-  const r = 6371; const rad = Math.PI / 180;
-  const q = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  const r = 6371;
+  const rad = Math.PI / 180;
+  const q =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
   return 2 * r * Math.asin(Math.sqrt(q));
 }
 
@@ -39,7 +45,13 @@ function emptyNetwork(fetchedAt: string): RoadNetwork {
   return { nodes: new Map(), edges: new Map(), fetchedAt, wayCount: 0 };
 }
 
-function addSegment(network: RoadNetwork, a: GeoPoint, b: GeoPoint, oneWayForward: boolean, oneWayReverse: boolean) {
+function addSegment(
+  network: RoadNetwork,
+  a: GeoPoint,
+  b: GeoPoint,
+  oneWayForward: boolean,
+  oneWayReverse: boolean,
+) {
   const aKey = keyOf(a.lat, a.lng);
   const bKey = keyOf(b.lat, b.lng);
   const km = sphereKm(a, b);
@@ -50,9 +62,9 @@ function addSegment(network: RoadNetwork, a: GeoPoint, b: GeoPoint, oneWayForwar
 }
 
 function appendWay(network: RoadNetwork, coords: number[], oneway: 0 | 1 | -1) {
-  for (let i = 2; i < coords.length; i+=2) {
-    const a = { lat: coords[i-2], lng: coords[i-1] };
-    const b = { lat: coords[i], lng: coords[i+1] };
+  for (let i = 2; i < coords.length; i += 2) {
+    const a = { lat: coords[i - 2], lng: coords[i - 1] };
+    const b = { lat: coords[i], lng: coords[i + 1] };
     network.nodes.set(keyOf(a.lat, a.lng), a);
     network.nodes.set(keyOf(b.lat, b.lng), b);
     addSegment(network, a, b, oneway === 1, oneway === -1);
@@ -68,7 +80,8 @@ export function buildRoadNetwork(ways: OverpassWay[], fetchedAt = new Date().toI
     const geometry = way.geometry ?? [];
     if (geometry.length < 2) continue;
     if (way.tags?.highway && !DRIVABLE.test(way.tags.highway)) continue;
-    const oneway = way.tags?.oneway === "yes" || way.tags?.oneway === "1" ? 1 : way.tags?.oneway === "-1" ? -1 : 0;
+    const oneway =
+      way.tags?.oneway === "yes" || way.tags?.oneway === "1" ? 1 : way.tags?.oneway === "-1" ? -1 : 0;
     for (let i = 1; i < geometry.length; i++) {
       const a = { lat: geometry[i - 1].lat, lng: geometry[i - 1].lon };
       const b = { lat: geometry[i].lat, lng: geometry[i].lon };
@@ -91,16 +104,50 @@ export function getRoadNetwork(): RoadNetwork {
   if (root.__wasteRoadNetwork) return root.__wasteRoadNetwork;
   const network = emptyNetwork(osmRoads.fetchedAt);
   for (const [, oneway, coords] of osmRoads.ways as SnapshotWay[]) appendWay(network, coords, oneway);
+  // Snap service locations to the same two-way reachable component. The
+  // snapshot also contains isolated estates and roads clipped by its edges.
+  const hub = nearestNode(network, { lat: 12.9685, lng: 77.7358 });
+  if (hub) {
+    const reverse = new Map<string, { to: string }[]>();
+    for (const [key, edges] of network.edges)
+      for (const { to } of edges) {
+        if (!reverse.has(to)) reverse.set(to, []);
+        reverse.get(to)!.push({ to: key });
+      }
+    const reachable = (edges: Map<string, { to: string }[]>) => {
+      const seen = new Set([hub]);
+      for (const key of seen) for (const { to } of edges.get(key) ?? []) seen.add(to);
+      return seen;
+    };
+    const back = reachable(reverse);
+    const connected = reachable(network.edges);
+    for (const key of connected) if (!back.has(key)) connected.delete(key);
+    if (connected.size < 2) throw Error("No connected street network");
+    network.serviceNodes = connected;
+  }
+  network.snaps = new Map();
   root.__wasteRoadNetwork = network;
   return network;
 }
 
 export function nearestNode(network: RoadNetwork, point: GeoPoint): string | null {
+  const cacheKey = keyOf(point.lat, point.lng);
+  const snap = network.snaps?.get(cacheKey);
+  if (snap) return snap;
   let bestKey: string | null = null;
   let best = Infinity;
   for (const [key, node] of network.nodes) {
-    const d = (node.lat - point.lat) ** 2 + ((node.lng - point.lng) * Math.cos((node.lat * Math.PI) / 180)) ** 2;
-    if (d < best) { best = d; bestKey = key; }
+    if (network.serviceNodes && !network.serviceNodes.has(key)) continue;
+    const d =
+      (node.lat - point.lat) ** 2 + ((node.lng - point.lng) * Math.cos((node.lat * Math.PI) / 180)) ** 2;
+    if (d < best) {
+      best = d;
+      bestKey = key;
+    }
+  }
+  if (network.snaps && bestKey) {
+    if (network.snaps.size >= 1024) network.snaps.clear();
+    network.snaps.set(cacheKey, bestKey);
   }
   return bestKey;
 }
@@ -113,7 +160,9 @@ function heuristicKm(network: RoadNetwork, key: string, goalKey: string): number
 // which effectively hangs on the ~60k-node real OSM graph.
 class MinHeap {
   private items: { key: string; f: number }[] = [];
-  get size() { return this.items.length; }
+  get size() {
+    return this.items.length;
+  }
   push(key: string, f: number) {
     const items = this.items;
     items.push({ key, f });
@@ -148,18 +197,53 @@ class MinHeap {
   }
 }
 
-// Endpoints closer than this are joined directly instead of routed: snapping
-// two nearby pins to opposite sides of a divider used to produce absurd loops
-// (a 230 m hop becoming 2 km of driving).
-const SHORT_LEG_KM = 0.35;
+type Access = { point: GeoPoint; a: string; b: string; fraction: number; reverse: boolean };
 
-export function aStarOnNetwork(network: RoadNetwork, from: GeoPoint, to: GeoPoint): GeoPoint[] {
-  if (sphereKm(from, to) <= SHORT_LEG_KM) return [from, to];
-  const start = nearestNode(network, from);
-  const goal = nearestNode(network, to);
-  if (!start || !goal) return [from, to];
-  if (start === goal) return [from, network.nodes.get(goal)!, to];
+// Project onto a drivable edge. Keep the requested address for evidence,
+// but never join a building or a GPS sample to the route with a straight line.
+export function roadAccess(network: RoadNetwork, location: GeoPoint): Access | null {
+  const key = location.lat + "," + location.lng;
+  const cache = (network.access ??= new Map());
+  const found = cache.get(key);
+  if (found) return found;
+  const cos = Math.cos((location.lat * Math.PI) / 180);
+  let best: Access | null = null;
+  let distance = Infinity;
+  for (const [a, edges] of network.edges) {
+    if (network.serviceNodes && !network.serviceNodes.has(a)) continue;
+    const start = network.nodes.get(a)!;
+    const x = (location.lng - start.lng) * cos,
+      y = location.lat - start.lat;
+    for (const { to: b } of edges) {
+      if (a === b || (network.serviceNodes && !network.serviceNodes.has(b))) continue;
+      const end = network.nodes.get(b)!;
+      const dx = (end.lng - start.lng) * cos,
+        dy = end.lat - start.lat;
+      const t = Math.min(1, Math.max(0, (x * dx + y * dy) / (dx * dx + dy * dy)));
+      const d = (x - t * dx) ** 2 + (y - t * dy) ** 2;
+      if (d >= distance) continue;
+      distance = d;
+      best = {
+        a,
+        b,
+        fraction: t,
+        reverse: network.edges.get(b)?.some((e) => e.to === a) ?? false,
+        point:
+          t === 0
+            ? start
+            : t === 1
+              ? end
+              : { lat: start.lat + t * dy, lng: start.lng + t * (end.lng - start.lng) },
+      };
+    }
+  }
+  if (cache.size >= 1024) cache.clear();
+  if (best) cache.set(key, best);
+  return best;
+}
 
+function nodePath(network: RoadNetwork, start: string, goal: string): GeoPoint[] {
+  if (start === goal) return [network.nodes.get(start)!];
   const gScore = new Map<string, number>([[start, 0]]);
   const cameFrom = new Map<string, string>();
   const open = new MinHeap();
@@ -170,8 +254,11 @@ export function aStarOnNetwork(network: RoadNetwork, from: GeoPoint, to: GeoPoin
     if (current === goal) {
       const chain: string[] = [];
       let walk: string | undefined = current;
-      while (walk && walk !== start) { chain.unshift(walk); walk = cameFrom.get(walk); }
-      return [from, ...chain.map((key) => network.nodes.get(key)!), to];
+      while (walk && walk !== start) {
+        chain.unshift(walk);
+        walk = cameFrom.get(walk);
+      }
+      return [network.nodes.get(start)!, ...chain.map((key) => network.nodes.get(key)!)];
     }
     const currentG = gScore.get(current) ?? Infinity;
     for (const edge of network.edges.get(current) ?? []) {
@@ -183,42 +270,80 @@ export function aStarOnNetwork(network: RoadNetwork, from: GeoPoint, to: GeoPoin
       }
     }
   }
-  return [from, to]; // no connected path found
+  return [];
+}
+
+function length(points: GeoPoint[]) {
+  let km = 0;
+  for (let i = 1; i < points.length; i++) km += sphereKm(points[i - 1], points[i]);
+  return km;
+}
+
+export function aStarOnNetwork(network: RoadNetwork, from: GeoPoint, to: GeoPoint): GeoPoint[] {
+  const start = roadAccess(network, from),
+    goal = roadAccess(network, to);
+  if (!start || !goal) return [];
+  if (start.a === goal.a && start.b === goal.b && (start.reverse || start.fraction <= goal.fraction))
+    return [start.point, goal.point];
+  const exits =
+    start.fraction === 0
+      ? [start.a]
+      : start.fraction === 1
+        ? [start.b]
+        : start.reverse
+          ? [start.a, start.b]
+          : [start.b];
+  const entries =
+    goal.fraction === 0
+      ? [goal.a]
+      : goal.fraction === 1
+        ? [goal.b]
+        : goal.reverse
+          ? [goal.a, goal.b]
+          : [goal.a];
+  let best: GeoPoint[] = [];
+  let km = Infinity;
+  for (const a of exits)
+    for (const b of entries) {
+      const nodes = nodePath(network, a, b);
+      if (!nodes.length) continue;
+      const candidate = [start.point, ...nodes, goal.point];
+      const dist = length(candidate);
+      if (dist < km) {
+        km = dist;
+        best = candidate;
+      }
+    }
+  return best;
 }
 
 // Road trip through origin → stops → origin on real OSM streets. Distances use
 // pure sphere km (real edge lengths), and distanceKm is the same cumulative
 // metric as stopDistancesKm so progress math stays consistent.
-export function realRoadTrip(network: RoadNetwork, points: GeoPoint[]): { path: GeoPoint[]; stopPoints: GeoPoint[]; stopDistancesKm: number[]; distanceKm: number } {
-  const path: GeoPoint[] = points.length ? [points[0]] : [];
+export function realRoadTrip(
+  network: RoadNetwork,
+  points: GeoPoint[],
+): { path: GeoPoint[]; stopPoints: GeoPoint[]; stopDistancesKm: number[]; distanceKm: number } {
+  const path: GeoPoint[] = [];
+  const stopPoints: GeoPoint[] = [];
+  // Record the end of each leg in visit order. A path may pass a later
+  // stop early, and several jobs may share a single point.
+  const stopDistancesKm: number[] = [];
+  let distanceKm = 0;
   for (let i = 1; i < points.length; i++) {
     const leg = aStarOnNetwork(network, points[i - 1], points[i]);
+    if (!leg.length) throw new Error("NO_CONNECTED_ROAD");
+    if (!path.length) path.push(leg[0]);
+    if (i < points.length - 1) stopPoints.push(leg.at(-1)!);
     for (const point of leg.slice(1)) {
-      const last = path.at(-1);
-      if (!last || last.lat.toFixed(6) !== point.lat.toFixed(6) || last.lng.toFixed(6) !== point.lng.toFixed(6)) path.push(point);
+      const last = path.at(-1)!;
+      if (last.lat === point.lat && last.lng === point.lng) continue;
+      distanceKm += sphereKm(last, point);
+      path.push(point);
     }
+    if (i < points.length - 1) stopDistancesKm.push(distanceKm);
   }
-  const stopKeys = new Set(points.slice(1, -1).map((p) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`));
-  const stopDistancesKm: number[] = [];
-  let cum = 0;
-  const seen = new Set<string>();
-  for (let i = 1; i < path.length; i++) {
-    cum += sphereKm(path[i - 1], path[i]);
-    const key = `${path[i].lat.toFixed(6)},${path[i].lng.toFixed(6)}`;
-    if (stopKeys.has(key) && !seen.has(key)) { seen.add(key); stopDistancesKm.push(Number(cum.toFixed(3))); }
-  }
-  // Stops whose exact coordinate never shows up on the routed path (snapped
-  // away by A*, or duplicated) still get a sane, increasing distance so the
-  // map never highlights a leg at the wrong position.
-  let lastDistance = stopDistancesKm.at(-1) ?? 0;
-  while (stopDistancesKm.length < Math.max(0, points.length - 2)) {
-    lastDistance = Math.min(cum * 0.98, lastDistance + Math.max(0.05, cum * 0.02));
-    stopDistancesKm.push(Number(lastDistance.toFixed(3)));
-  }
-  for (let i = 1; i < stopDistancesKm.length; i++) {
-    if (stopDistancesKm[i] <= stopDistancesKm[i - 1]) stopDistancesKm[i] = Number((stopDistancesKm[i - 1] + 0.01).toFixed(3));
-  }
-  return { path, stopPoints: points.slice(1, -1), stopDistancesKm, distanceKm: Number(cum.toFixed(3)) };
+  return { path, stopPoints, stopDistancesKm, distanceKm };
 }
 
 export { pathLengthKm };

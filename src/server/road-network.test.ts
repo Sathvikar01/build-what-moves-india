@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { aStarOnNetwork, buildRoadNetwork, nearestNode, realRoadTrip, type OverpassWay, type RoadNetwork } from "./road-network";
+import {
+  aStarOnNetwork,
+  buildRoadNetwork,
+  nearestNode,
+  realRoadTrip,
+  type OverpassWay,
+  type RoadNetwork,
+} from "./road-network";
 
 // Two real-ish streets sharing a junction:
 //   Way A (residential): (0,0) → (0,0.01)      [east-west street]
@@ -7,10 +14,42 @@ import { aStarOnNetwork, buildRoadNetwork, nearestNode, realRoadTrip, type Overp
 //   Way C (footway):     (0,0) → (0.01,0)       [must be ignored]
 //   Way D (oneway):      (0.01,0.01) → (0.01,0) [one-directional]
 const ways: OverpassWay[] = [
-  { type: "way" as const, id: 1, tags: { highway: "residential" }, geometry: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0.01 }] },
-  { type: "way" as const, id: 2, tags: { highway: "residential" }, geometry: [{ lat: 0, lon: 0.01 }, { lat: 0.01, lon: 0.01 }] },
-  { type: "way" as const, id: 3, tags: { highway: "footway" }, geometry: [{ lat: 0, lon: 0 }, { lat: 0.01, lon: 0 }] },
-  { type: "way" as const, id: 4, tags: { highway: "residential", oneway: "yes" }, geometry: [{ lat: 0.01, lon: 0.01 }, { lat: 0.01, lon: 0 }] },
+  {
+    type: "way" as const,
+    id: 1,
+    tags: { highway: "residential" },
+    geometry: [
+      { lat: 0, lon: 0 },
+      { lat: 0, lon: 0.01 },
+    ],
+  },
+  {
+    type: "way" as const,
+    id: 2,
+    tags: { highway: "residential" },
+    geometry: [
+      { lat: 0, lon: 0.01 },
+      { lat: 0.01, lon: 0.01 },
+    ],
+  },
+  {
+    type: "way" as const,
+    id: 3,
+    tags: { highway: "footway" },
+    geometry: [
+      { lat: 0, lon: 0 },
+      { lat: 0.01, lon: 0 },
+    ],
+  },
+  {
+    type: "way" as const,
+    id: 4,
+    tags: { highway: "residential", oneway: "yes" },
+    geometry: [
+      { lat: 0.01, lon: 0.01 },
+      { lat: 0.01, lon: 0 },
+    ],
+  },
 ];
 
 describe("buildRoadNetwork", () => {
@@ -26,8 +65,8 @@ describe("buildRoadNetwork", () => {
     const network = buildRoadNetwork(ways);
     const from = "0.010000,0.010000";
     const to = "0.010000,0.000000";
-    const reachableForward = (network.edges.get(from) ?? []).some(e => e.to === to);
-    const reachableBackward = (network.edges.get(to) ?? []).some(e => e.to === from);
+    const reachableForward = (network.edges.get(from) ?? []).some((e) => e.to === to);
+    const reachableBackward = (network.edges.get(to) ?? []).some((e) => e.to === from);
     expect(reachableForward).toBe(true);
     expect(reachableBackward).toBe(false);
   });
@@ -42,15 +81,15 @@ describe("nearestNode + aStarOnNetwork", () => {
 
   it("routes around the block through the junction, keeping exact endpoints", () => {
     const path = aStarOnNetwork(network, { lat: 0, lng: 0.0004 }, { lat: 0.0096, lng: 0.01 });
-    expect(path[0]).toEqual({ lat: 0, lng: 0.0004 });
-    expect(path.at(-1)).toEqual({ lat: 0.0096, lng: 0.01 });
-    expect(path.some(p => p.lat.toFixed(6) === "0.000000" && p.lng.toFixed(6) === "0.010000")).toBe(true);
+    expect(path[0].lng).toBeCloseTo(0.0004);
+    expect(path.at(-1)!.lat).toBeCloseTo(0.0096);
+    expect(path.some((p) => p.lat.toFixed(6) === "0.000000" && p.lng.toFixed(6) === "0.010000")).toBe(true);
   });
 
-  it("returns a straight fallback when no road connects the endpoints", () => {
+  it("never draws a straight shortcut across disconnected streets", () => {
     const empty = buildRoadNetwork([]);
     const path = aStarOnNetwork(empty, { lat: 0, lng: 0 }, { lat: 1, lng: 1 });
-    expect(path).toEqual([{ lat: 0, lng: 0 }, { lat: 1, lng: 1 }]);
+    expect(path).toEqual([]);
   });
 });
 
@@ -66,4 +105,25 @@ describe("realRoadTrip", () => {
     expect(trip.stopDistancesKm[0]).toBeGreaterThan(0);
     expect(trip.stopDistancesKm[0]).toBeLessThan(5);
   });
+});
+
+it("projects off-road inputs onto a one-way segment and takes the legal return loop", () => {
+  const graph = buildRoadNetwork([
+    {
+      type: "way",
+      tags: { highway: "residential", oneway: "yes" },
+      geometry: [
+        { lat: 0, lon: 0 },
+        { lat: 0, lon: 0.01 },
+        { lat: 0.01, lon: 0.01 },
+        { lat: 0.01, lon: 0 },
+        { lat: 0, lon: 0 },
+      ],
+    },
+  ]);
+  const a = { lat: 0.0005, lng: 0.002 },
+    b = { lat: -0.0004, lng: 0.008 };
+  const path = aStarOnNetwork(graph, a, b);
+  expect(path.map((p) => p.lat)).toEqual([0, 0]);
+  expect(aStarOnNetwork(graph, b, a).some((p) => p.lat === 0.01)).toBe(true);
 });

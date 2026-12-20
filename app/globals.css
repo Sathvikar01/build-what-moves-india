@@ -1,4 +1,3 @@
-/* COMMAND ATLAS — entry. All rules live in app/styles/. */
 @import "./styles/tokens.css";
 @import "./styles/base.css";
 @import "./styles/components.css";

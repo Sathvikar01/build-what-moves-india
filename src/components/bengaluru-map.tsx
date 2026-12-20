@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import type { CircleMarker, LayerGroup, Map as LeafletMap, Marker, Polyline } from "leaflet";
-import { MAP_ATTRIBUTION, MAP_TILE_IS_LIGHT, MAP_TILE_URL } from "../config/map";
-import { MAHADEVAPURA_CENTER, MOCK_USER_LOCATION } from "../data/locations";
-import { pointAtDistance, slicePath } from "../domain/road-graph";
-import { haversineKm } from "../domain/geo";
-import type { GeoPoint } from "../domain/types";
-import { DEMO_TIME_SCALE, TRUCK_SPEED_KMH, type TripStatus } from "./trip-status";
+import { useEffect, useRef, useState } from "react";
+import { Focus, LocateFixed, Navigation2 } from "lucide-react";
+import type { LayerGroup, Map as LeafletMap, Marker, Polyline } from "leaflet";
+
+import { MAHADEVAPURA_CENTER, MAHADEVAPURA_LOCATIONS } from "../data/locations";
+import { pointAtDistance, ROAD_BOUNDS, slicePath } from "../domain/road-graph";
+import { roadFactorFor } from "../domain/travel";
+import type { GeoPoint, RoutePlan } from "../domain/types";
+import type { TripStatus } from "./trip-status";
 
 export type MapMarker = {
   id: string;
@@ -15,368 +16,379 @@ export type MapMarker = {
   location: GeoPoint;
   kind: "vehicle" | "bin" | "report" | "signal" | "recommendation" | "user" | "pickup";
   detail?: string;
-  overflow?: boolean; // bin at 100% — drawn red with a pulse
+  overflow?: boolean;
 };
+type Props = {
+  markers: MapMarker[];
+  route?: GeoPoint[];
+  vehiclePaths?: RoutePlan["roadPathByVehicle"];
+  geometrySource?: RoutePlan["roadGeometrySource"];
+  tripStatus?: TripStatus | null;
+  height?: number | string;
+  userLocation?: GeoPoint | null;
+  onSelectLocation?: (point: GeoPoint) => void;
+};
+type MapView = {
+  L: typeof import("leaflet");
+  map: LeafletMap;
+  pins: LayerGroup;
+  truck?: Marker;
+  past: Polyline;
+  future: Polyline;
+  current: Polyline;
+  outline: Polyline;
+  fit?: () => void;
+  geometry?: string;
+  progress?: number;
+};
+const pair = (p: GeoPoint): [number, number] => [p.lat, p.lng];
+function popup(content: string) {
+  const node = document.createElement("span");
+  node.textContent = content;
+  return node;
+}
+const colors = {
+  bin: "#e48212",
+  report: "#da514a",
+  signal: "#058e86",
+  pickup: "#058e86",
+  user: "#2067cc",
+  recommendation: "#8351b8",
+};
+const truckIcon =
+  '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M2 17V5h12v12H8m-4 0H2m12-9h4l4 5v4h-2m-4 0h-2"/><circle cx="6" cy="17" r="2.2"/><circle cx="18" cy="17" r="2.2"/></svg>';
 
-export type VehicleRoadPath = { vehicleId: string; path: GeoPoint[]; stopDistancesKm?: number[]; stopPoints?: GeoPoint[] };
-
-// Mock citizen position near Whitefield (demo seed area). The pilot's scenario
-// geography is Mahadevapura, so "my location" is spawned inside the pilot zone
-// and clearly labelled as mock.
-export { MOCK_USER_LOCATION };
-
-type MapStatus = "loading" | "ready" | "error";
-type RoutePath = { points: GeoPoint[]; totalKm: number; stops: number[] };
-
-const TRUCK_SVG = `<div class="truck-marker"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2.5 19.5 21 12 16.6 4.5 21Z" fill="#c9f24d" stroke="#0b1510" stroke-width="1.4" stroke-linejoin="round"/></svg></div>`;
-
-type VehicleEntry = { marker: Marker; bearing: number; lastLocation: GeoPoint | null };
-
-export function BengaluruMap({ markers, route = [], vehiclePaths, geometrySource = "synthetic_grid", tripStatus, height = 420, userLocation, interactive = true }: { markers: MapMarker[]; route?: GeoPoint[]; vehiclePaths?: VehicleRoadPath[]; geometrySource?: "osm_overpass" | "synthetic_grid"; tripStatus?: TripStatus | null; height?: number | string; userLocation?: GeoPoint | null; interactive?: boolean }) {
-  // `route`/`vehiclePaths` come from the backend plan (ACO sequence → A* roads):
-  // each path starts at the vehicle's current location, visits its stops in
-  // ACO order, and returns to the origin. The map never re-plans.
-  const ref = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<LeafletMap | null>(null);
-  const staticLayerRef = useRef<LayerGroup | null>(null);
-  const vehicleLayerRef = useRef<LayerGroup | null>(null);
-  const routeLayerRef = useRef<(Polyline | CircleMarker)[]>([]);
-  const userLayerRef = useRef<LayerGroup | null>(null);
-  const leafletRef = useRef<typeof import("leaflet") | null>(null);
-  const hasFittedRef = useRef(false);
-  const staticMarkersRef = useRef(new Map<string, CircleMarker>());
-  const vehiclesRef = useRef(new Map<string, VehicleEntry>());
-  const pathsRef = useRef(new Map<string, RoutePath>());
-  const [status, setStatus] = useState<MapStatus>("loading");
-  const [retryKey, setRetryKey] = useState(0);
-  const [mapVersion, setMapVersion] = useState(0);
-  const id = useId();
-
+export function BengaluruMap({
+  markers,
+  route,
+  vehiclePaths,
+  geometrySource = "osm_overpass",
+  tripStatus: trip,
+  height = 420,
+  userLocation,
+  onSelectLocation,
+}: Props) {
+  const root = useRef<HTMLDivElement>(null);
+  const view = useRef<MapView | null>(null);
+  const [ready, setReady] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [following, setFollowing] = useState(false);
   useEffect(() => {
     let disposed = false;
-    queueMicrotask(() => { if (!disposed) setStatus("loading"); });
-    hasFittedRef.current = false;
-
-    (async () => {
-      try {
-        const L = await import("leaflet");
-        if (disposed || !ref.current) return;
-        leafletRef.current = L;
-        // `interactive: false` (hero backgrounds) releases wheel/touch/drag so
-        // the page scrolls over the map; markers stay clickable for popups.
-        const map = L.map(ref.current, {
-          zoomControl: interactive,
-          dragging: interactive,
-          scrollWheelZoom: interactive,
-          touchZoom: interactive,
-          doubleClickZoom: interactive,
-          boxZoom: interactive,
-          keyboard: interactive,
-          attributionControl: true,
-        }).setView(
-          [MAHADEVAPURA_CENTER.lat, MAHADEVAPURA_CENTER.lng],
-          13,
-        );
-        mapRef.current = map;
-        staticLayerRef.current = L.layerGroup().addTo(map);
-        vehicleLayerRef.current = L.layerGroup().addTo(map);
-        userLayerRef.current = L.layerGroup().addTo(map);
-
-        const tiles = L.tileLayer(MAP_TILE_URL, { maxZoom: 19, attribution: MAP_ATTRIBUTION, detectRetina: true });
-        tiles.on("tileerror", () => setStatus("error"));
-        tiles.on("load", () => setStatus("ready"));
-        tiles.addTo(map);
-        setStatus("ready");
-        setMapVersion((version) => version + 1);
-      } catch {
-        if (!disposed) setStatus("error");
-      }
-    })();
-
+    let observer: ResizeObserver | undefined;
+    void import("leaflet").then((L) => {
+      if (disposed || !root.current) return;
+      const map = L.map(root.current, {
+        zoomControl: false,
+        scrollWheelZoom: true,
+        attributionControl: true,
+        zoomSnap: 1,
+        minZoom: 12,
+        maxZoom: 19,
+        zoomAnimation: false,
+        markerZoomAnimation: false,
+      }).setView(pair(MAHADEVAPURA_CENTER), 13);
+      map.attributionControl.setPrefix(false);
+      map.on("dragstart", () => setFollowing(false));
+      L.control.zoom({ position: "topright" }).addTo(map);
+      const { minLat, minLng, maxLat, maxLng } = ROAD_BOUNDS;
+      map.setMaxBounds([
+        [minLat - 0.02, minLng - 0.02],
+        [maxLat + 0.02, maxLng + 0.02],
+      ]);
+      map.attributionControl.addAttribution(
+        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      );
+      const pane = map.createPane("streetLayer");
+      pane.style.zIndex = "300";
+      pane.style.pointerEvents = "none";
+      const renderer = L.canvas({ pane: "streetLayer", padding: 0.25 });
+      const streets = fetch("/api/streets")
+        .then(async (res) => {
+          if (!res.ok) throw Error();
+          const { major, minor } = (await res.json()) as {
+            major: [number, number][][];
+            minor: [number, number][][];
+          };
+          if (disposed) return;
+          const draw = (points: [number, number][][], color: string, weight: number) =>
+            L.polyline(points, { renderer, interactive: false, smoothFactor: 0, color, weight }).addTo(map);
+          const lanes = draw(minor, "#fff", 2);
+          const border = draw(major, "#d2d9cd", 6);
+          const roads = draw(major, "#fffdf4", 4);
+          function resize() {
+            const width = Math.min(16, Math.max(2, 2 ** (map.getZoom() - 14)));
+            lanes.setStyle({ weight: width });
+            border.setStyle({ weight: width * 1.8 + 2 });
+            roads.setStyle({ weight: width * 1.8 });
+          }
+          resize();
+          map.on("zoomend", resize);
+          for (const { label, location } of Object.values(MAHADEVAPURA_LOCATIONS).slice(0, 8)) {
+            L.marker(pair(location), {
+              interactive: false,
+              keyboard: false,
+              pane: "streetLayer",
+              icon: L.divIcon({ className: "street-label", html: label, iconSize: [130, 18] }),
+            }).addTo(map);
+          }
+          setReady(true);
+        })
+        .catch(() => {
+          if (!disposed) setOffline(true);
+        });
+      void streets;
+      const line = (color: string, weight: number, dashArray?: string) =>
+        L.polyline([], { color, weight, dashArray, interactive: false, smoothFactor: 0 }).addTo(map);
+      view.current = {
+        L,
+        map,
+        pins: L.layerGroup().addTo(map),
+        past: line("#899c9a", 4, "4 6"),
+        outline: line("#fff", 9),
+        future: line("#667ee9", 5),
+        current: line("#2046dd", 7),
+      };
+      observer = new ResizeObserver(() => {
+        map.invalidateSize();
+        view.current?.fit?.();
+      });
+      observer.observe(root.current);
+    });
     return () => {
       disposed = true;
-      mapRef.current?.remove();
-      mapRef.current = null;
-      staticLayerRef.current = null;
-      vehicleLayerRef.current = null;
-      routeLayerRef.current = [];
-      userLayerRef.current = null;
-      leafletRef.current = null;      staticMarkersRef.current.clear();
-      vehiclesRef.current.clear();
-      pathsRef.current.clear();
+      observer?.disconnect();
+      view.current?.map.remove();
+      view.current = null;
     };
-  }, [retryKey]);
+  }, []);
 
   useEffect(() => {
-    const L = leafletRef.current;
-    const map = mapRef.current;
-    const staticLayer = staticLayerRef.current;
-    const vehicleLayer = vehicleLayerRef.current;
-    if (!L || !map || !staticLayer || !vehicleLayer) return;
-
-    // Per-vehicle road loops from the backend plan; fall back to the single
-    // `route` polyline when no vehicle mapping is provided.
-    pathsRef.current.clear();
-    // Slice metric: OSM distances are pure sphere (÷1.25 of the road-factor
-    // Haversine); grid distances keep the ×1.25 road factor.
-    const roadFactor = geometrySource === "osm_overpass" ? 1.25 : 1;
-    const pathTotal = (points: GeoPoint[]) => {
-      let total = 0;
-      for (let i = 1; i < points.length; i++) total += haversineKm(points[i - 1], points[i]) / roadFactor;
-      return total;
+    const v = view.current;
+    if (!ready || !v || !onSelectLocation) return;
+    const select = ({ latlng }: { latlng: GeoPoint }) =>
+      onSelectLocation({ lat: latlng.lat, lng: latlng.lng });
+    v.map.on("click", select);
+    return () => {
+      v.map.off("click", select);
     };
-    const toRoutePath = (points: GeoPoint[], stops?: number[]): RoutePath | null =>
-      points.length > 1 ? { points, totalKm: pathTotal(points), stops: stops ?? [] } : null;
-    if (vehiclePaths && vehiclePaths.length > 0) {
-      for (const entry of vehiclePaths) {
-        const converted = toRoutePath(entry.path, entry.stopDistancesKm);
-        if (converted) pathsRef.current.set(entry.vehicleId, converted);
-      }
+  }, [ready, onSelectLocation]);
+  const lead = vehiclePaths?.[0];
+  const points = lead?.path ?? route;
+  const vehicle = markers.find((m) => m.kind === "vehicle");
+  // Polls deserialize fresh arrays. Compare coordinates, never object identity.
+  const geometry = JSON.stringify(points?.length ? points : (userLocation ?? null));
+  const pinKey = JSON.stringify([
+    markers.filter((m) => m.kind !== "vehicle"),
+    lead?.stopPoints,
+    userLocation,
+    trip?.nextStopIndex,
+    trip?.parked,
+  ]);
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !ready) return;
+    const { L, map, pins } = v;
+    pins.clearLayers();
+    const stops = lead?.stopPoints ?? [];
+    for (const m of markers) {
+      if (m.kind === "vehicle" || stops.some((s) => s.lat === m.location.lat && s.lng === m.location.lng))
+        continue;
+      L.circleMarker(pair(m.location), {
+        radius: m.overflow ? 9 : 6,
+        color: "white",
+        weight: 2,
+        fillColor: m.overflow ? "#b72e26" : colors[m.kind],
+        fillOpacity: 1,
+      })
+        .bindPopup(popup(m.label + " · " + (m.detail ?? m.kind)))
+        .addTo(pins);
     }
-    const fallbackPath = toRoutePath(route);
-    if (fallbackPath && pathsRef.current.size === 0) pathsRef.current.set("__route__", fallbackPath);
-
-    // Point-to-point rendering: traveled part dimmed, the current leg to the
-    // next stop bold blue (white casing, Google-style), upcoming legs lighter.
-    for (const line of routeLayerRef.current) line.removeFrom(map);
-    routeLayerRef.current = [];
-    const leadPath = vehiclePaths?.[0] ? pathsRef.current.get(vehiclePaths[0].vehicleId) ?? fallbackPath : fallbackPath;
-    const draw = (points: GeoPoint[], color: string, weight: number, opacity: number, dashed = false) => {
-      if (points.length < 2) return;
-      const latlngs = points.map((point) => [point.lat, point.lng] as [number, number]);
-      const line = L.polyline(latlngs, { color, weight, opacity, dashArray: dashed ? "6 8" : undefined }).addTo(map);
-      routeLayerRef.current.push(line);
-    };
-    if (leadPath) {
-      if (tripStatus) {
-        const total = leadPath.totalKm;
-        const progress = Math.min(tripStatus.progressKm, total);
-        // One continuous lime traversal line anchored at the truck: everything
-        // from its current position through the remaining stops back to base.
-        draw(slicePath(leadPath.points, 0, progress, roadFactor), "#5a6f63", 4, 0.5);             // traveled (dimmed)
-        draw(slicePath(leadPath.points, progress, total, roadFactor), "#fff", 9, 0.85);           // casing
-        draw(slicePath(leadPath.points, progress, total, roadFactor), "#c9f24d", 5.5, 0.95);      // route from vehicle
-        draw(slicePath(leadPath.points, progress, Math.min(tripStatus.nextStopKm ?? total, total), roadFactor), "#e0ff70", 7, 1); // leg to next stop
-      } else {
-        draw(leadPath.points, "#fff", 9, 0.85);
-        draw(leadPath.points, "#c9f24d", 5.5, 0.95);
-      }
-    }
-
-    // Pulse a target ring on the stop the truck is heading toward / halting at,
-    // so "the route to the point where the dustbin is" reads instantly.
-    const leadEntry = vehiclePaths?.[0];
-    const nextPoint = tripStatus?.nextStopIndex != null ? leadEntry?.stopPoints?.[Math.min(tripStatus.nextStopIndex, (leadEntry.stopPoints.length ?? 1) - 1)] : undefined;
-    if (nextPoint && tripStatus && tripStatus.nextStopIndex !== null) {
-      const ring = L.circleMarker([nextPoint.lat, nextPoint.lng], {
-        radius: 14,
-        color: "#c9f24d",
-        weight: 3,
-        opacity: 0.9,
-        fillColor: "#c9f24d",
-        fillOpacity: 0.15,
-        className: "next-stop-ring",
-      }).addTo(map);
-      routeLayerRef.current.push(ring);
-    }
-
-    // These mirror the :root tokens in app/styles/tokens.css (--lime, --amber, --red, --blue, --violet, --teal).
-    const colors = { vehicle: "#c9f24d", bin: "#f0a83c", report: "#f26d5f", signal: "#45d9c3", recommendation: "#b795ff", user: "#74b9ff", pickup: "#45d9c3" } as const;
-
-    const statics = staticMarkersRef.current;
-    const vehicles = vehiclesRef.current;
-    const seenStatic = new Set<string>();
-    const seenVehicles = new Set<string>();
-
-    markers.forEach((marker) => {
-      if (marker.kind === "user") return;
-      const popup = `${marker.label}${marker.detail ? ` · ${marker.detail}` : ""}`;
-      if (marker.kind === "vehicle") {
-        seenVehicles.add(marker.id);
-        const existing = vehicles.get(marker.id);
-        if (existing) {
-          existing.marker.bindPopup(popup);
-          existing.lastLocation = marker.location; // easing target follows the server engine
-          // With reduced motion the easing loop is off — snap instead.
-          if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            existing.marker.setLatLng([marker.location.lat, marker.location.lng]);
-          }
-          return;
-        }
-        const truck = L.marker([marker.location.lat, marker.location.lng], {
-          icon: L.divIcon({ className: "truck-wrap", html: TRUCK_SVG, iconSize: [26, 26], iconAnchor: [13, 13] }),
-          zIndexOffset: 600,
-        }).bindPopup(popup).addTo(vehicleLayer);
-        vehicles.set(marker.id, { marker: truck, bearing: 0, lastLocation: marker.location });
-        return;
-      }
-      // Bins, reports, signals, recommendations never move on their own.
-      seenStatic.add(marker.id);
-      const overflow = marker.overflow === true;
-      const popupText = overflow ? `OVERFLOW · ${popup}` : popup;
-      const existing = statics.get(marker.id);
-      if (existing) {
-        existing.setLatLng([marker.location.lat, marker.location.lng]);
-        existing.setStyle({ fillColor: overflow ? "#f26d5f" : colors[marker.kind], className: overflow ? "overflow-bin" : "" });
-        existing.bindPopup(popupText);
-        return;
-      }
-      statics.set(marker.id, L.circleMarker([marker.location.lat, marker.location.lng], {
-        radius: marker.kind === "recommendation" ? 7 : 6,
+    if (userLocation)
+      L.circleMarker(pair(userLocation), {
+        radius: 8,
         color: "#fff",
         weight: 3,
-        fillColor: overflow ? "#f26d5f" : colors[marker.kind],
+        fillColor: colors.user,
         fillOpacity: 1,
-        className: overflow ? "overflow-bin" : undefined,
-      }).bindPopup(popupText).addTo(staticLayer));
-    });
-
-    for (const [key, marker] of statics) if (!seenStatic.has(key)) { marker.remove(); statics.delete(key); }
-    for (const [key, entry] of vehicles) if (!seenVehicles.has(key)) { entry.marker.remove(); vehicles.delete(key); }
-
-    const userLayer = userLayerRef.current;
-    if (userLayer) {
-      userLayer.clearLayers();
-      if (userLocation) {
-        L.marker([userLocation.lat, userLocation.lng], {
-          icon: L.divIcon({ className: "user-dot-wrap", html: '<span class="user-dot"><i></i></span>', iconSize: [18, 18], iconAnchor: [9, 9] }),
-          zIndexOffset: 500,
-        }).bindPopup("You are here (mock live demo location · drifts within Whitefield)").addTo(userLayer);
-      }
-    }
-
-    if (!hasFittedRef.current && (markers.length > 0 || route.length > 0)) {
-      const points = [
-        ...markers.map((marker) => [marker.location.lat, marker.location.lng] as [number, number]),
-        ...(userLocation ? ([[userLocation.lat, userLocation.lng]] as [number, number][]) : []),
-        ...route.map((point) => [point.lat, point.lng] as [number, number]),
-      ];
-      map.fitBounds(L.latLngBounds(points), { padding: [28, 28], maxZoom: 14 });
-      hasFittedRef.current = true;
-    }
-    requestAnimationFrame(() => map.invalidateSize());
-  }, [markers, route, vehiclePaths, geometrySource, tripStatus, userLocation, mapVersion]);
-
-  // The server day-cycle engine owns progress; the map plays it smoothly.
-  // Between polls the truck is DEAD-RECKONED along the actual route polyline
-  // at the demo speed, so it visibly drives from one dustbin to the next,
-  // pauses while a stop is being emptied, and snaps onto the server position
-  // whenever a re-plan moves the path under it.
-  const animRef = useRef<{ vehicleId: string; points: GeoPoint[]; serverProgressKm: number; totalKm: number; moving: boolean; localKm: number } | null>(null);
-  useEffect(() => {
-    const lead = vehiclePaths?.[0];
-    const path = pathsRef.current.get(lead?.vehicleId ?? "");
-    if (lead && path && tripStatus && tripStatus.nextStopIndex !== null) {
-      const prev = animRef.current;
-      const sameTrip = prev?.vehicleId === lead.vehicleId && prev.points === path.points;
-      animRef.current = {
-        vehicleId: lead.vehicleId,
-        points: path.points,
-        serverProgressKm: tripStatus.progressKm,
-        totalKm: path.totalKm,
-        moving: !tripStatus.servicing,
-        // Keep the local playhead when only the poll refreshed; reset it when
-        // the geometry changed under us (re-plan / new day).
-        localKm: sameTrip ? prev.localKm : tripStatus.progressKm,
-      };
-    } else {
-      animRef.current = null;
-    }
-  }, [vehiclePaths, tripStatus, mapVersion]);
-
-  useEffect(() => {
-    const vehicles = vehiclesRef.current;
-    const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) return;
-    let frame = 0;
-    let lastTs = 0;
-    const EASE = 0.06; // fraction of remaining distance covered per frame (fallback glide)
-    const SPEED_KM_PER_SEC = TRUCK_SPEED_KMH * DEMO_TIME_SCALE / 3600;
-    const SNAP_KM = 0.25; // beyond this the plan changed — snap instead of drive
-    const loop = (ts: number) => {
-      const dt = lastTs ? Math.min(0.25, (ts - lastTs) / 1000) : 0;
-      lastTs = ts;
-      const anim = animRef.current;
-      const leadEntry = anim ? vehicles.get(anim.vehicleId) : undefined;
-      if (leadEntry && anim && anim.points.length > 1) {
-        // Lead vehicle: advance along the polyline itself.
-        if (!anim.moving || Math.abs(anim.localKm - anim.serverProgressKm) > SNAP_KM) {
-          anim.localKm = anim.serverProgressKm;
-        } else {
-          anim.localKm = Math.min(anim.totalKm, anim.localKm + SPEED_KM_PER_SEC * dt);
-          // Never run ahead of what the engine has simulated.
-          if (anim.localKm > anim.serverProgressKm + 1) anim.localKm = anim.serverProgressKm;
-        }
-        const at = pointAtDistance(anim.points, anim.localKm);
-        if (at) {
-          leadEntry.marker.setLatLng([at.location.lat, at.location.lng]);
-          leadEntry.bearing = at.bearing;
-        }
-        const arrow = leadEntry.marker.getElement()?.querySelector<HTMLElement>(".truck-marker svg");
-        if (arrow) arrow.style.transform = `rotate(${leadEntry.bearing}deg)`;
-      }
-      for (const [id, entry] of vehicles) {
-        if (leadEntry && id === anim?.vehicleId) continue;
-        // Fallback for any other vehicle: ease toward its latest position.
-        const current = entry.marker.getLatLng();
-        const target = entry.lastLocation;
-        if (!target) continue;
-        const dLat = target.lat - current.lat;
-        const dLng = target.lng - current.lng;
-        const moved = Math.hypot(dLat, dLng);
-        if (moved < 1e-7) continue;
-        if (moved > 0.01) {
-          // Big jump (new day / re-plan): snap and reset the heading.
-          entry.marker.setLatLng([target.lat, target.lng]);
-          entry.bearing = (Math.atan2(dLng, dLat) * 180) / Math.PI;
-        } else {
-          entry.marker.setLatLng([current.lat + dLat * EASE, current.lng + dLng * EASE]);
-          const raw = (Math.atan2(dLng, dLat) * 180) / Math.PI;
-          const delta = ((raw - entry.bearing + 540) % 360) - 180; // shortest arc
-          entry.bearing = entry.bearing + delta * 0.1;
-        }
-        const svg = entry.marker.getElement()?.querySelector(".truck-marker svg") as HTMLElement | null;
-        if (svg) svg.style.transform = `rotate(${entry.bearing}deg)`;
-      }
-      frame = requestAnimationFrame(loop);
+      })
+        .bindPopup(popup("Your location"))
+        .addTo(pins);
+    const pin = (point: GeoPoint, text: string, kind: string, title: string) => {
+      L.marker(pair(point), {
+        title,
+        zIndexOffset: kind === "next" ? 400 : 50,
+        icon: L.divIcon({
+          html: text,
+          className: "stop-pin " + kind,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        }),
+      })
+        .bindPopup(popup(title))
+        .addTo(pins);
     };
-    frame = requestAnimationFrame(loop);
+    if (lead?.path.length) pin(lead.path.at(-1)!, "D", "depot", "Collection depot");
+    stops.forEach((p, i) => {
+      const kind =
+        trip?.nextStopIndex === i ? "next" : i < (trip?.nextStopIndex ?? stops.length) ? "done" : "";
+      const match = markers.find(
+        (m) => m.kind !== "vehicle" && p.lat === m.location.lat && p.lng === m.location.lng,
+      );
+      pin(
+        p,
+        String(i + 1),
+        kind,
+        match?.label ?? (kind === "next" ? trip?.nextStopLabel : "") ?? "Stop " + (i + 1),
+      );
+    });
+    const bounds = L.latLngBounds([
+      ...(!markers.length && !userLocation
+        ? Object.values(MAHADEVAPURA_LOCATIONS)
+            .slice(0, 8)
+            .map((m) => pair(m.location))
+        : []),
+      ...(points ?? []).map(pair),
+      ...markers.map((m) => pair(m.location)),
+      ...(userLocation ? [pair(userLocation)] : []),
+    ]);
+    v.fit = () => {
+      if (bounds.isValid())
+        map.fitBounds(bounds, {
+          paddingTopLeft: [35, 46],
+          paddingBottomRight: [60, trip ? 116 : 42],
+          maxZoom: 15,
+          animate: false,
+        });
+    };
+    if (v.geometry !== geometry) {
+      v.geometry = geometry;
+      v.progress = undefined;
+      if (userLocation && !points?.length)
+        map.setView(pair(userLocation), Math.max(15, map.getZoom()), { animate: false });
+      else v.fit();
+    }
+    // pinKey represents the full stationary layer, excluding truck motion.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, pinKey, geometry]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !ready) return;
+    if (!vehicle) {
+      v.truck?.remove();
+      delete v.truck;
+      for (const line of [v.current, v.past, v.outline, v.future]) line.setLatLngs([]);
+      return;
+    }
+    const { map, L } = v;
+    const truck = (v.truck ??= L.marker(pair(vehicle.location), {
+      title: vehicle.label,
+      zIndexOffset: 1200,
+      icon: L.divIcon({
+        className: "truck-marker",
+        html: truckIcon,
+        iconSize: [40, 40],
+        iconAnchor: [20, 20],
+      }),
+    })
+      .bindPopup(popup(vehicle.label))
+      .addTo(map));
+    if (!points || !trip) {
+      truck.setLatLng(pair(vehicle.location));
+      for (const line of [v.current, v.past, v.outline, v.future]) line.setLatLngs([]);
+      return;
+    }
+    const factor = roadFactorFor(geometrySource);
+    const end = trip.nextStopKm ?? trip.totalKm;
+    const target = trip.progressKm;
+    const initial = v.progress ?? target;
+    const jump =
+      trip.replay ||
+      trip.servicing ||
+      trip.parked ||
+      target < initial ||
+      target - initial > 0.3 ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const begin = performance.now();
+    let frame = 0;
+    v.future.setLatLngs(slicePath(points, end, trip.totalKm, factor).map(pair));
+    const render = (now: number) => {
+      const fraction = jump ? 1 : Math.min(1, (now - begin) / 950);
+      const km = initial + (target - initial) * fraction;
+      v.progress = km;
+      const position = pointAtDistance(points, km, factor)?.location ?? vehicle.location;
+      truck.setLatLng(pair(position));
+      if (following && !map.getBounds().pad(-0.23).contains(pair(position)))
+        map.panTo(pair(position), { animate: false });
+      v.past.setLatLngs(slicePath(points, 0, km, factor).map(pair));
+      v.outline.setLatLngs(slicePath(points, km, trip.totalKm, factor).map(pair));
+      v.current.setLatLngs(slicePath(points, km, end, factor).map(pair));
+      if (fraction < 1 && target !== initial) frame = requestAnimationFrame(render);
+    };
+    render(begin);
     return () => cancelAnimationFrame(frame);
-  }, [mapVersion]);
+  }, [ready, vehicle, trip, points, geometrySource, following]);
 
   return (
-    <section className="map-frame" data-geometry={geometrySource} data-basemap={MAP_TILE_IS_LIGHT ? "light" : "dark"} aria-labelledby={`${id}-title`} aria-busy={status === "loading"}>
-      <strong className="sr-only" id={`${id}-title`}>Mahadevapura operations map</strong>
-      <div id={id} ref={ref} style={{ height }} className="leaflet-map" role="img" aria-label="Interactive map of vehicles, bins, reports, your location, and route stops in Mahadevapura" />
-      {tripStatus && (
-        <div className="route-status" role="status">
-          <span className="route-status-accent" aria-hidden="true" />
-          <strong>{tripStatus.label}</strong>
-          <span>·</span>
-          <strong>{tripStatus.remainingKm} km</strong>
-          <span>·</span>
-          <strong>{tripStatus.servicing ? "emptying" : `${tripStatus.etaToNextMinutes} min to next stop`}</strong>
-          <small>{tripStatus.totalKm} km trip · {tripStatus.sub}</small>
-        </div>
-      )}
-      {status === "loading" && <div className="map-loading" role="status">Loading map…</div>}
-      {status === "error" && (
-        <div className="map-fallback" role="status">
-          <strong>Map tiles are unavailable.</strong>
-          <span>Use the location list below or try loading the map again.</span>
-          <button className="secondary-button" type="button" onClick={() => setRetryKey((key) => key + 1)}>Retry map</button>
+    <section className="map-frame" aria-label="Mahadevapura collection map">
+      <div ref={root} style={{ height }} className="leaflet-map" />
+      <div className="map-tools">
+        {vehicle && (
+          <button
+            type="button"
+            title="Follow truck"
+            aria-label="Follow truck"
+            aria-pressed={following}
+            onClick={() => {
+              if (!following) {
+                const v = view.current;
+                if (v?.truck) v.map.setView(v.truck.getLatLng(), Math.max(16, v.map.getZoom()));
+              }
+              setFollowing(!following);
+            }}
+          >
+            <LocateFixed size={19} />
+          </button>
+        )}
+        <button
+          type="button"
+          title="Fit map"
+          aria-label="Fit map"
+          onClick={() => {
+            setFollowing(false);
+            view.current?.fit?.();
+          }}
+        >
+          <Focus size={19} />
+        </button>
+      </div>
+      {offline && <small className="offline-map">Street map unavailable. Use the location list.</small>}
+      {trip && (
+        <div className="route-status">
+          <Navigation2 size={20} />
+          <div>
+            <strong>
+              {trip.replay ? "Preview · " : ""}
+              {trip.label}
+            </strong>
+            <small>{trip.sub}</small>
+          </div>
         </div>
       )}
       <details className="map-access-list">
-        <summary>All map locations</summary>
+        <summary>Map locations</summary>
         <ul>
-          {userLocation && (
-            <li key="mock-user-location"><span className="legend-swatch user" /><span><b>you</b>, Your mock live location · drifts within Whitefield (demo)</span></li>
-          )}
-          {markers.map((marker) => (
-            marker.kind === "user" ? null : (
-              <li key={marker.id}><span className={`legend-swatch ${marker.kind}`} /><span><b>{marker.kind}</b>, {marker.label}{marker.detail ? `, ${marker.detail}` : ""}</span></li>
-            )
+          {userLocation && <li>Your location</li>}
+          {!userLocation &&
+            !markers.length &&
+            Object.values(MAHADEVAPURA_LOCATIONS)
+              .slice(0, 8)
+              .map((m) => <li key={m.label}>{m.label}</li>)}
+          {markers.map((m) => (
+            <li key={m.id}>
+              {m.label} · {m.detail ?? m.kind}
+            </li>
           ))}
         </ul>
       </details>

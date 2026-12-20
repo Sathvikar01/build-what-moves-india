@@ -1,5 +1,5 @@
-import { calculatePriority } from "./priority";
-import type { DemoEvent, DemoState, GarbageReport, GeoPoint, SmartBin, Vehicle, WasteDump } from "./types";
+import { calculatePriority } from "../domain/priority";
+import type {DemoEvent,DemoState,WasteDump} from "./types";import type {GarbageReport,GeoPoint,SmartBin,Vehicle} from "../domain/types";
 
 // Single source of truth for the demo simulation rules shared by the client
 // provider and the server store. Previously these rules were duplicated (and

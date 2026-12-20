@@ -1,64 +1,60 @@
-import type { DemoState } from "../domain/types";
+import type { Operations } from "../domain/operations";
+import { travelMinutes, TRUCK_SPEED_KMH } from "../domain/travel";
 
-// Display projection of the server day-cycle engine for the map chip. All
-// human-facing numbers are whole — no 1.7999-style floats on screen.
-export const TRUCK_SPEED_KMH = 25;
-export const DEMO_TIME_SCALE = 10;
+export const formatKm = (km: number) => (km < 1 ? Math.round(km * 1000) + " m" : km.toFixed(1) + " km");
 
-export type TripStatus = {
-  remainingKm: number;
-  etaMinutes: number;
-  totalKm: number;
-  progressKm: number;
-  nextStopKm: number | null; // distance along the path of the upcoming stop
-  nextStopIndex: number | null; // index into the route stops of the upcoming stop
-  nextStopLabel: string | null; // label of the stop being headed to / serviced
-  etaToNextMinutes: number; // live minutes until the truck reaches that stop
-  servicing: boolean; // true while the truck is halted emptying a stop
-  label: string;
-  sub: string;
-};
-
-export function tripStatusFor(state: DemoState): TripStatus | null {
+export function tripStatusFor(state: Operations, replayKm?: number) {
   const lead = state.route.roadPathByVehicle[0];
-  if (!lead || lead.distanceKm <= 0) return null;
+  if (!lead) return null;
   const dc = state.dayCycle;
-  const routeStops = state.route.routes[0]?.stops ?? [];
-  const totalKm = Math.round(lead.distanceKm);
-  if (dc.phase === "at_depot") {
-    const hours = Math.floor(dc.nextDepartureInMinutes / 60);
-    const minutes = dc.nextDepartureInMinutes % 60;
-    return {
-      remainingKm: 0, etaMinutes: 0, totalKm, progressKm: lead.distanceKm, nextStopKm: null, nextStopIndex: null,
-      nextStopLabel: null, etaToNextMinutes: 0, servicing: false,
-      label: `Day ${dc.day} complete · at depot`,
-      sub: `Next collection in ${hours}h ${minutes}m · overnight fast-forward · ${state.route.roadGeometrySource === "osm_overpass" ? "real OSM roads" : "demo street grid"}`,
-    };
-  }
-  const progressKm = Math.min(dc.progressKm, lead.distanceKm);
-  const remainingKm = Math.max(0, Math.round(lead.distanceKm - progressKm));
-  const nextStopKm = lead.stopDistancesKm.find(distance => distance > progressKm + 0.05) ?? null;
-  const legRemainingKm = nextStopKm === null ? lead.distanceKm - progressKm : Math.max(0, nextStopKm - progressKm);
-  const servicing = dc.phase === "servicing";
-  const activeIndex = Math.min(dc.nextStopIndex, Math.max(0, routeStops.length - 1));
-  const nextStopLabel = routeStops[activeIndex]?.label ?? null;
-  // Live ETA to the next stop from the exact leg distance left, plus the
-  // service time already committed when the truck is mid-halt.
-  const etaToNextMinutes = Math.round(legRemainingKm / TRUCK_SPEED_KMH * 60 + (servicing ? (routeStops[activeIndex]?.serviceMinutes ?? 0) : 0));
-  const stopNumber = Math.min(dc.nextStopIndex + 1, routeStops.length || 1);
+  const replay = replayKm !== undefined;
+  const stops = state.route.routes.find((r) => r.vehicleId === lead.vehicleId)?.stops ?? [];
+  const parked = !replay && dc.phase === "at_depot" && state.route.status !== "proposed";
+  const totalKm = lead.distanceKm;
+  const progressKm = Math.min(totalKm, replayKm ?? dc.progressKm);
+  const remainingKm = totalKm - progressKm;
+  const servicing = !replay && dc.phase === "servicing";
+  const index = replay ? lead.stopDistancesKm.findIndex((d) => d > progressKm) : dc.nextStopIndex;
+  const nextStopIndex = parked || !stops[index] ? null : index;
+  const nextStopKm = nextStopIndex === null ? null : lead.stopDistancesKm[index];
+  const nextStopLabel = nextStopIndex === null ? null : stops[index].label;
+  const legKm = Math.max(0, (nextStopKm ?? totalKm) - progressKm);
+  const etaToNextMinutes = Math.ceil(travelMinutes(legKm));
+  let service = 0;
+  const arrivals = stops.map((stop, i) => {
+    if (nextStopIndex === null || i < index) return null;
+    const minutes = Math.ceil(travelMinutes(Math.max(0, lead.stopDistancesKm[i] - progressKm)) + service);
+    service += stop.serviceMinutes;
+    return minutes;
+  });
+  const label =
+    parked || (replay && remainingKm === 0)
+      ? "At depot"
+      : nextStopIndex === null
+        ? "Returning to depot"
+        : (servicing ? "Collecting at " : "Next · ") + (index + 1) + ". " + nextStopLabel;
+  const sub = parked
+    ? "Ready for dispatch"
+    : (servicing ? "Collection in progress" : formatKm(legKm) + " · " + etaToNextMinutes + " min") +
+      " · Estimate at " +
+      TRUCK_SPEED_KMH +
+      " km/h";
   return {
-    remainingKm,
-    etaMinutes: Math.max(0, Math.round((lead.distanceKm - progressKm) / TRUCK_SPEED_KMH * 60)),
     totalKm,
+    remainingKm,
     progressKm,
+    servicing,
+    parked,
+    replay,
+    arrivals,
+    legKm,
+    nextStopIndex,
     nextStopKm,
-    nextStopIndex: dc.nextStopIndex,
     nextStopLabel,
     etaToNextMinutes,
-    servicing,
-    label: servicing
-      ? `Day ${dc.day} · halting at stop ${stopNumber} · emptying`
-      : `Day ${dc.day} · stop ${stopNumber} in ${Math.max(0, Math.round(legRemainingKm))} km`,
-    sub: `${state.route.roadGeometrySource === "osm_overpass" ? "real OSM roads" : "demo street grid"} · ${TRUCK_SPEED_KMH} km/h · ×${DEMO_TIME_SCALE}`,
+    etaMinutes: Math.ceil(travelMinutes(remainingKm) + service),
+    label,
+    sub,
   };
 }
+export type TripStatus = NonNullable<ReturnType<typeof tripStatusFor>>;

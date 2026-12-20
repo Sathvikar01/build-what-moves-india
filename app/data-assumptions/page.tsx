@@ -1,10 +1,55 @@
+import { allowBrowserTest } from "../../src/client/browser-session";
 import Link from "next/link";
-import { ArrowLeft, Database, Map, Route, ShieldCheck, Trash2 } from "lucide-react";
-import { priorityConfig } from "../../src/domain/priority";
-
-const sources=[
- {title:"Pilot boundary + population",body:"Current GBA 2025 Bengaluru East City Corporation, Mahadevapura Assembly wards 28Ã¢â‚¬â€œ50. Official ward report total: 408,815 people across 23 wards.",href:"https://www.bbmp.gov.in/maps/",label:"Official corporation maps"},
- {title:"Roads, place names, POIs and exclusions",body:"OpenStreetMap supplies roads, localities, building-density proxies, water, rail and highway features. Ã‚Â© OpenStreetMap contributors, ODbL 1.0.",href:"https://www.openstreetmap.org/copyright",label:"OpenStreetMap attribution"},
- {title:"Demographic context",body:"Historical context comes from Census of India PCA 2011. Current pilot counts use the official 2025 delimitation report.",href:"https://censusindia.gov.in/nada/index.php/catalog/6763/study-description",label:"Census India PCA"},
-];
-export default function AssumptionsPage(){return <main className="assumptions-page"><header><Link href="/"><ArrowLeft/>Back to role switch</Link><span className="demo-badge">Evidence + limits</span></header><div className="assumptions-hero"><p className="eyebrow">Trust before spectacle</p><h1>Data, assumptions and algorithm cards.</h1><p>This pilot keeps real Bengaluru geography separate from clearly labelled synthetic operations. No BBMP official live vehicle or smart-bin feed is connected to this demo.</p></div><div className="assumption-grid">{sources.map(s=><article className="assumption-card" key={s.title}><Map/><h2>{s.title}</h2><p>{s.body}</p><a href={s.href} target="_blank" rel="noreferrer">{s.label} Ã¢â€ â€”</a></article>)}</div><section className="method-section"><div className="method-intro"><Database/><div><p className="eyebrow">Explainable priority-v1</p><h2>Ten observations. One additive result.</h2><p>Missing observations contribute zero, remain visible and reduce coverage. Coverage below 60% or missing safety fields requires manual review. Biomedical or chemical waste and traffic-lane blockage activate a separate floor of 90.</p></div></div><div className="table-scroll"><table className="data-table"><caption>Complete priority factor configuration</caption><thead><tr><th>Factor</th><th>Weight</th><th>Normalization</th></tr></thead><tbody>{priorityConfig.factorDefinitions.map(f=><tr key={f.key}><th scope="row">{f.label}</th><td>{f.weight}</td><td>{f.normalization}</td></tr>)}</tbody></table></div></section><section className="method-section route-method"><div className="method-intro"><Route/><div><p className="eyebrow">Route algorithm</p><h2>Five colonies, one feasible route.</h2></div></div><div className="assumption-grid compact-grid"><article><strong>Search</strong><p>18 iterations A- 8 ants for each of smart-bin fill, citizen demand, report severity, urban density and travel efficiency. Seed 4242.</p></article><article><strong>Adaptation</strong><p>Base weights 24/22/24/15/15 respond to current urgency. Pheromone evaporates at 0.25; exploration is 0.08.</p></article><article><strong>Travel</strong><p>Bundled route geometry is preferred; this demo labels the deterministic Haversine A- 1.25 fallback at 20 km/h.</p></article><article><strong>Guardrails</strong><p>Capacity and stop limits are enforced. Infeasible work remains visible with a reason; route explanations include all five signals.</p></article></div></section><section className="method-section"><div className="method-intro"><Trash2/><div><p className="eyebrow">Bin placement</p><h2>SuitableÃ¢â‚¬â€“not merely busy.</h2><p>A 120 m EPSG:32643 pilot grid is scored for population, buildings, coverage gap, demand, reports, POIs, road and pedestrian access, and verified public land. Hard exclusions remove buildings, water/drains, rail/airport, unsafe highways and points within 150 m of a bin. Selected cells are diversified at 300 m.</p></div></div></section><section className="privacy-card"><ShieldCheck/><div><h2>Privacy and demo authorization</h2><p>Operational telemetry, citizen actions, ETAs and cleanup evidence are deterministic synthetic data. Exact citizen locations belong only in role-guarded operational detail; public views use locality or coarsened cells. Demo role headers are a judge-friendly simulationÃ¢â‚¬â€â€œnot production identity.</p></div></section></main>}
+export default function Service() {
+  return (
+    <main className="wrap service-info">
+      <Link className="secondary-button" href="/">
+        ← Bengaluru Smart Waste
+      </Link>
+      <p className="eyebrow">Mahadevapura · Bengaluru</p>
+      <h1>Service & privacy</h1>
+      <h2>Requesting collection</h2>
+      <p>
+        Use your location at the pickup site. Requests must be within the supported area and 250 metres of a
+        connected street. Household pickups enter the queue directly. Operations staff review photographed
+        hotspots before assigning ordinary waste to a truck.
+      </p>
+      <h2>Following a request</h2>
+      <p>
+        Check your workspace for progress and review the collector’s photos after cleanup. Choose “Still
+        present” or “Partly cleaned” to reopen a report. Pickup estimates use the last recorded position,
+        planned service times and a travel speed of 25 km/h. Traffic and road closures can change them.
+      </p>
+      {allowBrowserTest && (
+        <>
+          <h2>Browser testing</h2>
+          <p>
+            Test roles share requests, photos and GPS records in this browser. Anyone using this browser
+            profile can view them. Use test data only. Sign out and choose Clear test data to remove local
+            records.
+          </p>
+        </>
+      )}
+      <h2>Photos and location</h2>
+      <p>
+        We store your username, a password hash, requests, coordinates, photos and action history. Uploads are
+        re-encoded to remove metadata. Avoid including faces, vehicle plates and personal details. Staff can
+        review service records. Collectors see assigned jobs while their route is active. The public map shows
+        streets and localities. Your browser requests map tiles from OpenStreetMap, which receives your IP
+        address and the area in view. Private pickup locations and vehicle positions stay off the public map.
+      </p>
+      <h2>Staff access</h2>
+      <p>
+        New accounts are for residents. The service administrator assigns staff access after checking
+        identity. Collectors can submit a position, confirm a stop or opt into GPS sharing for the current leg
+        while the route page is visible. Sign out on shared devices.
+      </p>
+      <h2>Street data</h2>
+      <p>
+        Routes use a local snapshot from{" "}
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Check local signs
+        and access restrictions before driving. Bin levels reflect the latest recorded readings.
+      </p>
+    </main>
+  );
+}

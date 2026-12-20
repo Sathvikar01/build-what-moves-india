@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { appendEvents, advanceBins, binStatusFor, citizenReportPriority, driftUserLocation, DUMP_HISTORY_LIMIT, householdDump, makeCitizenReport, USER_DRIFT_BOUNDS, USER_DRIFT_MAX_METERS, USER_DRIFT_MIN_METERS } from "./simulate";
-import { haversineKm } from "./geo";
-import type { GeoPoint } from "./types";
-import { MOCK_USER_LOCATION } from "../data/locations";
-import { createDemoState, SYNTHETIC_SOURCE } from "../data/demo";
+import { haversineKm } from "../domain/geo";
+import type { GeoPoint } from "../domain/types";
+import { MOCK_USER_LOCATION } from "./demo";
+import { createDemoState, SYNTHETIC_SOURCE } from "./demo";
 
 describe("binStatusFor", () => {
   it("classifies fill levels with the shared thresholds", () => {

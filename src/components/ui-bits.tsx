@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Photo } from "./photo";
 import { CheckCircle2 } from "lucide-react";
 
 // ─── Loading skeleton ────────────────────────────────────────────────────────
-export function SkeletonBlock({rows=3,label="Loading live scenario…"}:{rows?:number;label?:string}){
+export function SkeletonBlock({rows=3,label="Loading workspace…"}:{rows?:number;label?:string}){
   return <div className="skeleton-block" role="status" aria-live="polite" aria-label={label}>
     {Array.from({length:rows},(_,index)=><span key={index} className={`skeleton-line skeleton-${index%3}`} style={{width:`${88-index*17}%`}}/>)}
   </div>;
@@ -29,8 +30,8 @@ export function EvidencePair({proof,eyebrow,beforeLabel,afterLabel,note}:{proof?
   return <figure className="evidence-pair">
     <figcaption className="eyebrow">{eyebrow}</figcaption>
     <div className="evidence-grid">
-      {proof.beforeAssetId&&<figure><img src={`/api/uploads/${encodeURIComponent(proof.beforeAssetId)}`} alt={`${beforeLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{beforeLabel}</figcaption></figure>}
-      {proof.afterAssetId&&<figure><img src={`/api/uploads/${encodeURIComponent(proof.afterAssetId)}`} alt={`${afterLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{afterLabel}</figcaption></figure>}
+      {proof.beforeAssetId&&<figure><Photo width={640} height={420} style={{height:"auto"}} asset={proof.beforeAssetId} alt={`${beforeLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{beforeLabel}</figcaption></figure>}
+      {proof.afterAssetId&&<figure><Photo width={640} height={420} style={{height:"auto"}} asset={proof.afterAssetId} alt={`${afterLabel}: stored cleanup evidence`} loading="lazy"/><figcaption>{afterLabel}</figcaption></figure>}
     </div>
     <small>{note}</small>
   </figure>;
