@@ -33,3 +33,15 @@ export const LOCATION_SOURCE = {
   attribution: "© OpenStreetMap contributors",
   url: "https://www.openstreetmap.org/copyright",
 } as const;
+
+// Only public locality centres belong on the landing page.
+export const SERVICE_AREAS = [
+  MAHADEVAPURA_LOCATIONS.bellandur,
+  MAHADEVAPURA_LOCATIONS.doddanekkundi,
+  MAHADEVAPURA_LOCATIONS.hoodi,
+  MAHADEVAPURA_LOCATIONS.kundalahalli,
+  MAHADEVAPURA_LOCATIONS.marathahalli,
+  MAHADEVAPURA_LOCATIONS.panathur,
+  MAHADEVAPURA_LOCATIONS.varthur,
+  MAHADEVAPURA_LOCATIONS.whitefield,
+];

@@ -5,14 +5,14 @@ import {
   ArrowUpRight,
   Building2,
   Languages,
+  Map as MapIcon,
   MapPin,
-  Route,
   Truck,
   UserRound,
   UsersRound,
   Recycle,
 } from "lucide-react";
-import { BengaluruMap } from "../src/components/bengaluru-map";
+import { ServiceMap } from "../src/components/service-map";
 import { uiCopy } from "../src/data/copy";
 import { useOperations } from "../src/components/operations-provider";
 import { useAuth } from "../src/components/auth";
@@ -38,7 +38,7 @@ export default function Home() {
         </Link>
         <nav>
           <a href="#services">{kn ? "ಸೇವೆಗಳು" : "Services"}</a>
-          <a href="#collection">{kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}</a>
+          <a href="#collection">{kn ? "ನಕ್ಷೆ ನೋಡಿ" : "View map"}</a>
           <Link href="/data-assumptions">{copy.dataLink}</Link>
         </nav>
         <div className="header-actions">
@@ -75,12 +75,25 @@ export default function Home() {
                 <ArrowRight />
               </Link>
               <a className="secondary-button" href="#collection">
-                <Truck />
-                {kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}
+                <MapIcon />
+                {kn ? "ನಕ್ಷೆ ನೋಡಿ" : "View map"}
               </a>
             </div>
           </div>
         </div>
+      </section>
+      <section className="wrap collection" id="collection">
+        <div className="split-heading">
+          <div>
+            <p className="eyebrow">{copy.badge}</p>
+            <h2>{kn ? "ಸೇವಾ ಪ್ರದೇಶದ ನಕ್ಷೆ" : "Service area map"}</h2>
+          </div>
+          <Link className="map-info" href="/data-assumptions">
+            {kn ? "ಸೇವಾ ಮಾಹಿತಿ" : "How it works"}
+            <ArrowUpRight size={16} />
+          </Link>
+        </div>
+        <ServiceMap kn={kn} />
       </section>
       <section id="services" className="wrap services">
         <h2>{kn ? copy.chooseTitle : "Choose your workspace"}</h2>
@@ -112,22 +125,6 @@ export default function Home() {
             );
           })}
         </div>
-      </section>
-      <section className="wrap collection" id="collection">
-        <div className="split-heading">
-          <div>
-            <p className="eyebrow">
-              <i className="status-light" />
-              {copy.badge}
-            </p>
-            <h2>{kn ? "ಸೇವಾ ಪ್ರದೇಶ" : "Service area"}</h2>
-          </div>
-          <Link className="secondary-button" href="/data-assumptions">
-            <Route size={17} />
-            {kn ? "ಸೇವಾ ಮಾಹಿತಿ" : "How collection works"}
-          </Link>
-        </div>
-        <BengaluruMap markers={[]} height="clamp(360px,48vh,560px)" />
       </section>
     </main>
   );

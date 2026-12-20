@@ -179,11 +179,8 @@ footer,
   box-shadow: 0 8px 22px #0c694012;
   border-color: #9dc5b5;
 }
-.collection {
+.services {
   border-top: 1px solid var(--line);
-}
-.collection .split-heading {
-  margin-bottom: 22px;
 }
 footer {
   padding: 23px 0;
@@ -1698,4 +1695,124 @@ footer {
 .pin-hint {
   font-size: 13px;
   margin: 10px 0 16px;
+}
+
+/* Public coverage is available without a session. */
+.collection {
+  scroll-margin-top: 8px;
+}
+.collection .split-heading {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.map-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-weight: 650;
+  font-size: 14px;
+}
+.service-map {
+  height: clamp(410px, 55svh, 580px);
+  border: 1px solid #c8d9ce;
+  background: #dae7de;
+}
+.service-map .leaflet-map {
+  background: repeating-linear-gradient(-45deg, #e8f0ea, #e8f0ea 6px, #e2ebe5 6px, #e2ebe5 7px);
+}
+.map-overview {
+  position: absolute;
+  inset: 0;
+  background: #dae7de;
+  z-index: 3;
+}
+.map-overview img {
+  object-fit: contain;
+}
+.map-overview button {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+}
+.map-overview a {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: white;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.map-locality {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 2;
+  border-radius: 10px;
+  padding: 0 10px;
+  background: white;
+  color: var(--forest);
+  box-shadow: 0 2px 9px #133e3122;
+}
+.map-locality select {
+  width: auto;
+  font:
+    600 14px "DM Sans Variable",
+    sans-serif;
+  padding: 10px 4px;
+  cursor: pointer;
+  border: 0;
+  background: white;
+}
+.service-pin {
+  display: grid;
+  place-content: center;
+  white-space: nowrap;
+  color: var(--forest);
+  font-size: 13px;
+  font-weight: 750;
+  text-shadow:
+    0 0 3px white,
+    0 0 6px white,
+    0 0 2px white;
+}
+.service-pin:before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid white;
+  background: var(--green);
+  margin: auto;
+  box-shadow: 0 1px 5px #16372c66;
+}
+.service-pin:hover,
+.service-pin:focus-visible {
+  color: #122d98;
+}
+@media (max-width: 740px) {
+  .collection .split-heading {
+    gap: 6px;
+  }
+  .collection h2 {
+    font-size: clamp(21px, 6.1vw, 26px);
+  }
+  .map-info {
+    font-size: 12px;
+  }
+  .service-map {
+    height: clamp(370px, 54svh, 500px);
+  }
+  .service-pin {
+    font-size: 11px;
+  }
+  .map-locality select {
+    font-size: 16px;
+  }
 }

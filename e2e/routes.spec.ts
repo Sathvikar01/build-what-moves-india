@@ -80,6 +80,7 @@ test("production dispatch, GPS, evidence, permissions, and map alignment", async
   expect((await page.request.get("/api/state")).status()).toBe(401);
   expect((await page.request.get("/api/demo/reset")).status()).toBe(404);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("https://tile.openstreetmap.org/**", (route) => route.abort());
   await page.goto("/");
   await expect(page.locator("footer")).toContainText("Service & privacy");
   await expect(page.locator("body")).not.toContainText(/demo|synthetic/i);

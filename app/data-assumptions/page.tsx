@@ -24,7 +24,8 @@ export default function Service() {
         We store your username, a password hash, requests, coordinates, photos and action history. Uploads are
         re-encoded to remove metadata. Avoid including faces, vehicle plates and personal details. Staff can
         review service records. Collectors see assigned jobs while their route is active. The public map shows
-        streets only.
+        streets and localities. Your browser requests map tiles from OpenStreetMap, which receives your IP
+        address and the area in view. Private pickup locations and vehicle positions stay off the public map.
       </p>
       <h2>Staff access</h2>
       <p>
